@@ -1,0 +1,54 @@
+// CoreP4X の電源の初期化
+//
+// 起動時に、IO エキスパンダ（M5IOE1）で周辺回路の 3.3V（L3B）を入れ、電源 IC（M5PM1）を初期化する。
+// M5-Bus の 3.3V は L3B を通るので、これを呼ぶまでベース基板に 3.3V が出ない。
+// 待ちを入れず、途中で失敗しても止まらない。結果は BoardPowerReport で返す。
+#ifndef GAMMA_TURRET_P4X_FW__BOARD_POWER_HPP_
+#define GAMMA_TURRET_P4X_FW__BOARD_POWER_HPP_
+
+#include <cstdint>
+
+#include <driver/i2c_master.h>
+#include <esp_err.h>
+
+#include <M5IOE1.h>
+#include <M5PM1.h>
+
+struct BoardPowerReport
+{
+  // ioe1_err / pm1_err に入れる、begin を呼ばなかったときの値（ライブラリの戻り値は 0 以下の小さな負の数）
+  static constexpr int NOT_RUN = -100;
+
+  esp_err_t i2c_err;            // I2C バスの生成
+  int ioe1_err;                 // M5IOE1::begin の戻り値（0 が成功）
+  int pm1_err;                  // M5PM1::begin の戻り値（0 が成功）
+  uint16_t ioe1_mode_before;    // 触る前の方向レジスタ。読めなければ 0xFFFF
+  uint16_t ioe1_output_before;  // 触る前の出力レジスタ。読めなければ 0xFFFF
+  int64_t l3b_on_us;            // L3B を入れ終えた時刻（esp_timer_get_time）。入れられなければ -1
+  int64_t done_us;              // Init を抜ける時刻
+};
+
+class BoardPower
+{
+public:
+  BoardPowerReport Init();
+
+  // L3B（M5-Bus の 3.3V）を入り切りする。書いたあと出力レジスタを読み戻し、そのとおりなら true
+  bool SetL3b(bool on);
+
+  // Init が失敗していれば nullptr
+  i2c_master_bus_handle_t bus() const {return bus_;}
+  bool ioe1_ok() const {return ioe1_ok_;}
+  bool pm1_ok() const {return pm1_ok_;}
+  M5PM1 & pm1() {return pm1_;}
+  M5IOE1 & ioe1() {return ioe1_;}
+
+private:
+  i2c_master_bus_handle_t bus_ = nullptr;
+  M5IOE1 ioe1_;
+  M5PM1 pm1_;
+  bool ioe1_ok_ = false;
+  bool pm1_ok_ = false;
+};
+
+#endif  // GAMMA_TURRET_P4X_FW__BOARD_POWER_HPP_

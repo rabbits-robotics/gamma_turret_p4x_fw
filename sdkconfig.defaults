@@ -1,0 +1,18 @@
+# gamma_turret_p4x_fw sdkconfig.defaults
+
+# フラッシュ 16MB（CoreP4X）
+CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
+CONFIG_ESPTOOLPY_HEADER_FLASHSIZE_UPDATE=y
+
+# 起動できるチップの版の下限を v3.0 にする（CoreP4X の ESP32-P4NRW32X は v3.x）
+# ESP-IDF の既定は v3.1 で、そのままだと v3.0 のチップでは起動を拒否する。出荷時ファームウェアも v3.0 にしている
+# CONFIG_ESP32P4_SELECTS_REV_LESS_V3 は書かない（v3 未満向けにしない。v3 未満と v3 以上のバイナリには互換が無い）
+CONFIG_ESP32P4_REV_MIN_300=y
+
+# コンソールは USB-Serial-JTAG（側面の USB-C）。UART0 へのログ出力は無効化
+# （G37 = UART0 TX は M5-Bus に出ているストラップピンなので、ログを出さない）
+CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
+CONFIG_ESP_CONSOLE_SECONDARY_NONE=y
+
+# main タスクのスタック。既定の 3584 B だと引数の多い ESP_LOGI で溢れる
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192

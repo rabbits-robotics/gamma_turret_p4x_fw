@@ -22,8 +22,8 @@ constexpr gpio_num_t I2C_SCL_PIN = GPIO_NUM_9;
 constexpr uint8_t PM1_I2C_ADDR = 0x6E;
 constexpr uint32_t PM1_I2C_HZ = 100000;
 
-// IO エキスパンダ（M5IOE1）。0xFF はライブラリの自動検出（0x4F、0x6F、0x70〜0x76、0x50 の順に試す）
-constexpr uint8_t IOE1_I2C_ADDR = 0xFF;
+// IO エキスパンダ（M5IOE1）。実機の I2C の走査で確かめたアドレス
+constexpr uint8_t IOE1_I2C_ADDR = 0x4F;
 constexpr uint32_t IOE1_I2C_HZ = 400000;
 
 // IMU（LSM6DS3TR-C）

@@ -1,8 +1,20 @@
 #include "board_power.hpp"
 
 #include <esp_timer.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/task.h>
 
 #include "board.hpp"
+
+namespace
+{
+
+// IO エキスパンダは、電源を入れた直後は I2C に応答しない（実機で、リセットの解除から約 0.1 秒の時点で応答が無かった）。
+// 応答するまで初期化をやり直す。応答しないままでも起動を止めないよう、この時間で打ち切る
+constexpr int64_t IOE1_RETRY_LIMIT_US = 1000000;
+constexpr TickType_t IOE1_RETRY_WAIT_TICKS = 1;
+
+}  // namespace
 
 BoardPowerReport BoardPower::Init()
 {
@@ -27,10 +39,18 @@ BoardPowerReport BoardPower::Init()
     return report;
   }
 
-  // IO エキスパンダ。触る前のレジスタを読んでから、L3B を入れる
-  report.ioe1_err = static_cast<int>(
-    ioe1_.begin(bus_, board::IOE1_I2C_ADDR, board::IOE1_I2C_HZ, M5IOE1_INT_MODE_DISABLED));
-  ioe1_ok_ = report.ioe1_err == static_cast<int>(M5IOE1_OK);
+  // IO エキスパンダ。応答するまでやり直し、触る前のレジスタを読んでから、L3B を入れる
+  const int64_t ioe1_start_us = esp_timer_get_time();
+  while (true) {
+    ++report.ioe1_attempts;
+    report.ioe1_err = static_cast<int>(
+      ioe1_.begin(bus_, board::IOE1_I2C_ADDR, board::IOE1_I2C_HZ, M5IOE1_INT_MODE_DISABLED));
+    ioe1_ok_ = report.ioe1_err == static_cast<int>(M5IOE1_OK);
+    if (ioe1_ok_ || esp_timer_get_time() - ioe1_start_us >= IOE1_RETRY_LIMIT_US) {
+      break;
+    }
+    vTaskDelay(IOE1_RETRY_WAIT_TICKS);
+  }
   if (ioe1_ok_) {
     uint16_t reg = 0;
     if (ioe1_.getModeReg(&reg) == M5IOE1_OK) {

@@ -34,6 +34,25 @@ constexpr uint8_t WHO_AM_I_VALUE = 0x6A;
 constexpr uint8_t CTRL1_XL_VALUE = 0x8C;  // ODR_XL = 1000b（1.66 kHz）、FS_XL = 11b（±8 g）
 constexpr uint8_t CTRL2_G_VALUE = 0x8C;   // ODR_G = 1000b（1.66 kHz）、FS_G = 11b（±2000 dps）
 constexpr uint8_t CTRL3_C_VALUE = 0x44;   // BDU（bit6）、IF_INC（bit2）
+constexpr uint8_t CTRL3_C_SW_RESET = 0x01;
+// ジャイロのローパスフィルタ（LPF1）。1.66 kHz でフィルタを入れないと、500 Hz より上のノイズがそのまま乗る
+// （実機の静置で、フィルタなし 0.7〜1.4 dps、帯域 315 Hz で 0.13〜0.16 dps）
+constexpr uint8_t REG_CTRL4_C = 0x13;
+constexpr uint8_t REG_CTRL6_C = 0x15;
+constexpr uint8_t CTRL4_C_VALUE = 0x02;  // LPF1_SEL_G（bit1）
+constexpr uint8_t CTRL6_C_VALUE = 0x00;  // FTYPE = 00b。出力レート 1.66 kHz のとき、帯域 315 Hz
+
+// c コマンドで差し替えられる設定。既定は上の値。CTRL1_XL と CTRL2_G の前に、extra_writes を順に書く
+constexpr int EXTRA_WRITES_MAX = 4;
+struct ExtraWrite
+{
+  uint8_t reg;
+  uint8_t value;
+};
+uint8_t ctrl1_xl_value = CTRL1_XL_VALUE;
+uint8_t ctrl2_g_value = CTRL2_G_VALUE;
+ExtraWrite extra_writes[EXTRA_WRITES_MAX] = {{REG_CTRL4_C, CTRL4_C_VALUE}, {REG_CTRL6_C, CTRL6_C_VALUE}};
+int extra_count = 2;
 constexpr uint8_t STATUS_GDA = 0x02;      // ジャイロの新しいデータあり
 
 constexpr float GYRO_DPS_PER_LSB = 0.070f;    // ±2000 dps のとき 70 mdps/LSB
@@ -128,6 +147,36 @@ void Accumulate(Stats & stats, const int16_t * v)
     stats.block_fill = 0;
     ++stats.block_count;
   }
+}
+
+// 設定を書く。前の測定の設定が残らないよう、ソフトウェアリセットから始める。
+// 測定の前に、CTRL1_XL〜CTRL10_C（0x10〜0x19）を読み戻して 1 行出す
+bool Configure(i2c_master_dev_handle_t dev)
+{
+  if (!WriteReg(dev, REG_CTRL3_C, CTRL3_C_SW_RESET)) {
+    return false;
+  }
+  vTaskDelay(1);
+  if (!WriteReg(dev, REG_CTRL3_C, CTRL3_C_VALUE)) {
+    return false;
+  }
+  for (int i = 0; i < extra_count; ++i) {
+    if (!WriteReg(dev, extra_writes[i].reg, extra_writes[i].value)) {
+      return false;
+    }
+  }
+  if (!WriteReg(dev, REG_CTRL1_XL, ctrl1_xl_value) || !WriteReg(dev, REG_CTRL2_G, ctrl2_g_value)) {
+    return false;
+  }
+  uint8_t regs[10] = {};
+  if (ReadRegs(dev, REG_CTRL1_XL, regs, sizeof(regs))) {
+    printf("X,ctrl1..ctrl10");
+    for (uint8_t value : regs) {
+      printf(",%02X", static_cast<unsigned>(value));
+    }
+    printf("\n");
+  }
+  return true;
 }
 
 // USB コンソールにキー入力が来ていれば true（ブロックしない）。改行は無視する
@@ -258,9 +307,7 @@ bool Run(i2c_master_bus_handle_t bus, int seconds, Session & s)
   } else if (!identified) {
     printf("IMU: WHO_AM_I is 0x%02X (expected 0x%02X)\n", static_cast<unsigned>(who),
       static_cast<unsigned>(WHO_AM_I_VALUE));
-  } else if (!WriteReg(s.dev, REG_CTRL3_C, CTRL3_C_VALUE) || !WriteReg(s.dev, REG_CTRL1_XL, CTRL1_XL_VALUE) ||
-    !WriteReg(s.dev, REG_CTRL2_G, CTRL2_G_VALUE))
-  {
+  } else if (!Configure(s.dev)) {
     printf("IMU: failed to write the configuration\n");
   } else {
     s.duration_us = static_cast<int64_t>(seconds) * 1000000;
@@ -355,6 +402,19 @@ void PrintStats(const Stats & stats)
 }
 
 }  // namespace
+
+void SetImuConfig(uint8_t ctrl1_xl, uint8_t ctrl2_g, const uint8_t * extra, int extra_pairs)
+{
+  ctrl1_xl_value = ctrl1_xl;
+  ctrl2_g_value = ctrl2_g;
+  extra_count = extra_pairs < EXTRA_WRITES_MAX ? extra_pairs : EXTRA_WRITES_MAX;
+  for (int i = 0; i < extra_count; ++i) {
+    extra_writes[i].reg = extra[2 * i];
+    extra_writes[i].value = extra[2 * i + 1];
+  }
+  printf("IMU config: CTRL1_XL=0x%02X CTRL2_G=0x%02X, %d extra write(s)\n", static_cast<unsigned>(ctrl1_xl_value),
+    static_cast<unsigned>(ctrl2_g_value), extra_count);
+}
 
 void RunImuStats(i2c_master_bus_handle_t bus, int seconds)
 {

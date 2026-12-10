@@ -20,7 +20,8 @@ struct BoardPowerReport
   static constexpr int NOT_RUN = -100;
 
   esp_err_t i2c_err;            // I2C バスの生成
-  int ioe1_err;                 // M5IOE1::begin の戻り値（0 が成功）
+  int ioe1_err;                 // M5IOE1::begin の最後の戻り値（0 が成功）
+  uint32_t ioe1_attempts;       // M5IOE1::begin を呼んだ回数。応答するまでやり直す
   int pm1_err;                  // M5PM1::begin の戻り値（0 が成功）
   uint16_t ioe1_mode_before;    // 触る前の方向レジスタ。読めなければ 0xFFFF
   uint16_t ioe1_output_before;  // 触る前の出力レジスタ。読めなければ 0xFFFF

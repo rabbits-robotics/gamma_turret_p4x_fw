@@ -12,6 +12,11 @@
 namespace bringup
 {
 
+// 次の測定から使う設定を差し替える。extra は（レジスタ、値）の組を extra_pairs 個ぶん並べたもので、
+// CTRL1_XL と CTRL2_G の前に書く。extra を渡さないと、既定のジャイロのローパスフィルタも外れる。
+// 集計（i）の物理量への換算は ±2000 dps / ±8 g のままなので、レンジを変えたときは生の値（r）で見る
+void SetImuConfig(uint8_t ctrl1_xl, uint8_t ctrl2_g, const uint8_t * extra, int extra_pairs);
+
 // IMU を 1 kHz で seconds 秒読み、集計を標準出力に出す。キーが押されたら、そこまでの集計を出してやめる
 void RunImuStats(i2c_master_bus_handle_t bus, int seconds);
 

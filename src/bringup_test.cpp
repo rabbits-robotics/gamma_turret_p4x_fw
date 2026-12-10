@@ -47,6 +47,8 @@ struct BootRecord
   int32_t vin_mv;             // M5PM1::readVin。読めなければ -1
   int32_t v5inout_mv;         // M5PM1::read5VInOut。読めなければ -1
   int32_t power_source;       // M5PM1::getPowerSource。読めなければ -1
+  int32_t power_config;       // M5PM1::getPowerConfig（bit3 が 5V の昇圧出力）。読めなければ -1
+  int32_t wake_source;        // M5PM1::getWakeSource（bit1 入力の挿入、bit2 電源ボタン、bit6 5V の入出力の挿入）。読めなければ -1
 };
 
 BoardPower power;
@@ -93,21 +95,33 @@ esp_err_t SaveBootRecord(BootRecord & record)
 void PrintRecordHeader()
 {
   printf(
-    "B,seq,reset_reason,chip_rev,rtc_us,timer_us,i2c_err,ioe1_err,pm1_err,"
-    "ioe1_mode_before,ioe1_output_before,l3b_on_us,init_done_us,vin_mv,v5inout_mv,power_source\n");
+    "B,seq,reset_reason,chip_rev,rtc_us,timer_us,i2c_err,ioe1_err,ioe1_attempts,pm1_err,"
+    "ioe1_mode_before,ioe1_output_before,l3b_on_us,init_done_us,vin_mv,v5inout_mv,power_source,"
+    "power_config,wake_source\n");
 }
 
 void PrintRecord(const BootRecord & r)
 {
   printf(
-    "B,%lu,%ld,%lu,%lld,%lld,%d,%d,%d,0x%04X,0x%04X,%lld,%lld,%ld,%ld,%ld\n",
+    "B,%lu,%ld,%lu,%lld,%lld,%d,%d,%lu,%d,0x%04X,0x%04X,%lld,%lld,%ld,%ld,%ld,",
     static_cast<unsigned long>(r.seq), static_cast<long>(r.reset_reason),
     static_cast<unsigned long>(r.chip_revision), static_cast<long long>(r.rtc_us_at_entry),
     static_cast<long long>(r.timer_us_at_entry), static_cast<int>(r.power.i2c_err), r.power.ioe1_err,
-    r.power.pm1_err, static_cast<unsigned>(r.power.ioe1_mode_before),
-    static_cast<unsigned>(r.power.ioe1_output_before), static_cast<long long>(r.power.l3b_on_us),
-    static_cast<long long>(r.power.done_us), static_cast<long>(r.vin_mv), static_cast<long>(r.v5inout_mv),
-    static_cast<long>(r.power_source));
+    static_cast<unsigned long>(r.power.ioe1_attempts), r.power.pm1_err,
+    static_cast<unsigned>(r.power.ioe1_mode_before), static_cast<unsigned>(r.power.ioe1_output_before),
+    static_cast<long long>(r.power.l3b_on_us), static_cast<long long>(r.power.done_us),
+    static_cast<long>(r.vin_mv), static_cast<long>(r.v5inout_mv), static_cast<long>(r.power_source));
+  // 電源の設定と起動の理由は、ビットで読むので 16 進で出す
+  if (r.power_config >= 0) {
+    printf("0x%02lX,", static_cast<unsigned long>(r.power_config));
+  } else {
+    printf("-1,");
+  }
+  if (r.wake_source >= 0) {
+    printf("0x%02lX\n", static_cast<unsigned long>(r.wake_source));
+  } else {
+    printf("-1\n");
+  }
 }
 
 // 起動の記録を、新しい順に出す
@@ -267,6 +281,7 @@ void PrintHelp()
     "  o <0|1>    PM1 5V boost output off / on\n"
     "  i <sec>    read IMU at 1 kHz and print statistics (1-%ld s, any key to stop)\n"
     "  r <sec>    read IMU at 1 kHz and print raw CSV (1-%ld s)\n"
+    "  c <ctrl1_xl> <ctrl2_g> [<reg> <val>]...  IMU registers for the next i / r (hex)\n"
     "  h          this help\n",
     BoardPowerReport::NOT_RUN, IMU_STATS_MAX_S, IMU_RAW_MAX_S);
 }
@@ -330,6 +345,21 @@ void Dispatch(const char * line)
         return;
       }
       break;
+    case 'c': {
+        // IMU の設定を差し替える: c <CTRL1_XL> <CTRL2_G> [<レジスタ> <値>]...（16 進）
+        unsigned long v[10] = {};
+        const int count = sscanf(line, " %*c %lx %lx %lx %lx %lx %lx %lx %lx %lx %lx", &v[0], &v[1], &v[2], &v[3],
+            &v[4], &v[5], &v[6], &v[7], &v[8], &v[9]);
+        if (count >= 2 && count % 2 == 0) {
+          uint8_t extra[8] = {};
+          for (int i = 2; i < count; ++i) {
+            extra[i - 2] = static_cast<uint8_t>(v[i]);
+          }
+          bringup::SetImuConfig(static_cast<uint8_t>(v[0]), static_cast<uint8_t>(v[1]), extra, (count - 2) / 2);
+          return;
+        }
+        break;
+      }
     default:
       break;
   }
@@ -361,7 +391,17 @@ extern "C" void app_main(void)
   record.vin_mv = -1;
   record.v5inout_mv = -1;
   record.power_source = -1;
+  record.power_config = -1;
+  record.wake_source = -1;
   if (power.pm1_ok()) {
+    uint8_t reg = 0;
+    if (power.pm1().getPowerConfig(&reg) == M5PM1_OK) {
+      record.power_config = reg;
+    }
+    // 読んだら消す。消さないと、前の起動の理由が次の記録にも残る
+    if (power.pm1().getWakeSource(&reg, M5PM1_CLEAN_ALL) == M5PM1_OK) {
+      record.wake_source = reg;
+    }
     uint16_t mv = 0;
     if (power.pm1().readVin(&mv) == M5PM1_OK) {
       record.vin_mv = mv;

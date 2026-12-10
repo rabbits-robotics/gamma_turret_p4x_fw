@@ -22,8 +22,9 @@ extern "C" void app_main(void)
 {
   static BoardPower power;
   const BoardPowerReport report = power.Init();
-  ESP_LOGI(TAG, "board power: i2c=%d ioe1=%d pm1=%d mode_before=0x%04X output_before=0x%04X",
-    static_cast<int>(report.i2c_err), report.ioe1_err, report.pm1_err,
+  ESP_LOGI(TAG, "board power: i2c=%d ioe1=%d (attempts %lu) pm1=%d mode_before=0x%04X output_before=0x%04X",
+    static_cast<int>(report.i2c_err), report.ioe1_err, static_cast<unsigned long>(report.ioe1_attempts),
+    report.pm1_err,
     static_cast<unsigned>(report.ioe1_mode_before), static_cast<unsigned>(report.ioe1_output_before));
   ESP_LOGI(TAG, "board power: l3b_on=%lld us, done=%lld us",
     static_cast<long long>(report.l3b_on_us), static_cast<long long>(report.done_us));

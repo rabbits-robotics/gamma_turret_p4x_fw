@@ -1,6 +1,7 @@
 // gamma_turret_p4x_fw: 通常のファームウェア
 //
-// いまは電源を初期化して、結果を 1 回ログに出し、起動の音声を鳴らすだけ。制御は、ベース基板ができてから移す。
+// いまは電源を初期化して、結果を 1 回ログに出し、起動の音声を鳴らして、液晶にロゴを出すだけ。
+// 制御は、ベース基板ができてから移す。
 // 立ち上げ確認アプリ（bringup_test.cpp）のときは、この app_main を外す。
 
 #ifndef GAMMA_BRINGUP_TEST
@@ -10,6 +11,8 @@
 #include <freertos/task.h>
 
 #include "board_power.hpp"
+#include "display.hpp"
+#include "display_table.hpp"
 #include "sound_player.hpp"
 #include "sound_table.hpp"
 
@@ -41,6 +44,13 @@ extern "C" void app_main(void)
     ESP_LOGW(TAG, "sound player did not start: %s", esp_err_to_name(sound_err));
   }
   PlaySound(sound, Sound::BOOT);
+
+  // 画面。液晶の初期化と、ロゴを出すところまでを、タスクの中で進める。ここでは待たない
+  static Display display(MakeDisplayConfig(power));
+  const esp_err_t display_err = display.Start();
+  if (display_err != ESP_OK) {
+    ESP_LOGW(TAG, "display did not start: %s", esp_err_to_name(display_err));
+  }
 
   while (true) {
     vTaskDelay(pdMS_TO_TICKS(1000));

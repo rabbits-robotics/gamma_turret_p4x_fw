@@ -44,6 +44,12 @@ public:
   bool SetAudioPower(bool on);   // コーデック
   bool SetSpeakerAmp(bool on);   // スピーカーのアンプ
 
+  // 液晶。Init では触らない。成功なら true。別々のタスクから、ほかの関数と同時に呼んでよい。
+  // リセットの前後の待ちは、呼ぶ側が入れる（排他を取ったまま待つと、音のアンプの入り切りが止まる）
+  bool SetLcdPower(bool on);           // 液晶の電源。切るときは、先にリセットを掛ける
+  bool SetLcdReset(bool asserted);     // 真でリセット（LOW）。オープンドレインの出力で駆動する
+  bool SetBacklight(uint8_t percent);  // 0〜100。0 で PWM を止める
+
   // microSD が入っているかを、検出のピンで読む。読めたら true を返し、*inserted に結果を入れる
   bool ReadSdDetect(bool * inserted);
 
@@ -58,6 +64,12 @@ private:
   // IO エキスパンダのピンを 1 本、出力にして書く。レジスタを読み戻して、そのとおりなら true。
   // always_set_output が偽なら、出力への切り替えは、そのピンで最初に呼ばれたときだけ行う
   bool WritePin(uint8_t pin, bool on, bool always_set_output);
+  // WritePin の中身。IO エキスパンダの排他を取った状態で呼ぶ。output_mode は、出力に切り替えるときのモード
+  // （OUTPUT はプッシュプル、OUTPUT_OPEN_DRAIN はオープンドレイン）
+  bool WritePinLocked(uint8_t pin, bool on, bool always_set_output, uint8_t output_mode = OUTPUT);
+  // IO エキスパンダの排他を取る、放す。排他が作れていなければ何もしない
+  void Lock();
+  void Unlock();
 
   i2c_master_bus_handle_t bus_ = nullptr;
   SemaphoreHandle_t ioe1_mutex_ = nullptr;  // IO エキスパンダへの書き込みの排他。作れなければ nullptr のまま

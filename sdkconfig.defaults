@@ -19,3 +19,17 @@ CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192
 
 # microSD の長いファイル名を読めるようにする（既定では 8.3 形式の名前しか読めない）
 CONFIG_FATFS_LFN_HEAP=y
+
+# 液晶の画面のバッファは PSRAM に置かれる。メモリの試験は、起動を遅らせるので切る（出荷時ファームウェアと同じ）
+CONFIG_SPIRAM=y
+CONFIG_SPIRAM_MEMTEST=n
+# PSRAM は、PSRAM を指定した確保だけに使う。既定のままだと、16 KB を超える malloc が PSRAM へ移り、いまの動きが変わる
+CONFIG_SPIRAM_USE_CAPS_ALLOC=y
+# FAT のバッファも、内蔵の RAM のままにする。PSRAM を有効にすると、既定では PSRAM が先になる
+CONFIG_FATFS_ALLOC_PREFER_EXTRAM=n
+# PSRAM が見つからなくても、起動を止めない（画面だけが出なくなる）
+CONFIG_SPIRAM_IGNORE_NOTFOUND=y
+
+# アプリのパーティションを 1.5 MB にする。ロゴ（0.46 MB）を入れると、既定の 1 MB に入らない。
+# 書き込まれるパーティション表は platformio.ini の board_build.partitions で決まるので、そちらと揃える
+CONFIG_PARTITION_TABLE_SINGLE_APP_LARGE=y

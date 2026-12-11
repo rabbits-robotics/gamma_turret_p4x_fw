@@ -1,7 +1,8 @@
 // CoreP4X の立ち上げ確認アプリ（設計書 docs/superpowers/specs/2026-12-07-corep4x-bringup-design.md）
 //
 // 通常の app_main の代わりに動く。起動のたびに、時刻と電源の初期化の結果を NVS に記録し、
-// USB コンソールからの 1 行のコマンドで、記録の読み出し、I2C の走査、電源の状態、IMU の読み出し、音の再生を行う。
+// USB コンソールからの 1 行のコマンドで、記録の読み出し、I2C の走査、電源の状態、IMU の読み出し、音の再生、
+// 画面の確認を行う。
 // USB をつながずに 5V だけで起動した回も、あとから USB をつないで b で読める。
 
 #ifdef GAMMA_BRINGUP_TEST
@@ -16,6 +17,7 @@
 #include <driver/usb_serial_jtag.h>
 #include <driver/usb_serial_jtag_vfs.h>
 #include <esp_chip_info.h>
+#include <esp_heap_caps.h>
 #include <esp_rtc_time.h>
 #include <esp_system.h>
 #include <esp_timer.h>
@@ -28,6 +30,8 @@
 #include "board.hpp"
 #include "board_power.hpp"
 #include "bringup_imu.hpp"
+#include "display.hpp"
+#include "display_table.hpp"
 #include "sound_player.hpp"
 #include "sound_table.hpp"
 
@@ -60,6 +64,8 @@ struct BootRecord
 
 BoardPower power;
 SoundPlayer * sound = nullptr;  // app_main で作る。作れなければ nullptr のまま
+Display * display = nullptr;    // app_main で作る。作れなければ nullptr のまま
+const uint8_t * boot_image = nullptr;  // 起動の絵。無ければ nullptr
 
 // n で順に鳴らすファイルの一覧（SOUND_DIR からの相対パス）
 char sound_list[SOUND_LIST_MAX][SOUND_PATH_MAX];
@@ -249,6 +255,10 @@ void PrintPower()
     PrintHex("IOE1 mode", err, reg);
     err = static_cast<int>(ioe1.getOutputReg(&reg));
     PrintHex("IOE1 output", err, reg);
+    err = static_cast<int>(ioe1.getInputReg(&reg));
+    PrintHex("IOE1 input", err, reg);
+    err = static_cast<int>(ioe1.getDriveReg(&reg));
+    PrintHex("IOE1 drive", err, reg);
     bool inserted = false;
     if (power.ReadSdDetect(&inserted)) {
       printf("microSD detect: %d (1: card inserted)\n", inserted ? 1 : 0);
@@ -267,6 +277,15 @@ void PrintPower()
       static_cast<unsigned long>(status.files_failed), static_cast<unsigned long>(status.stack_free_bytes));
   } else {
     printf("sound: not started\n");
+  }
+
+  if (display != nullptr) {
+    const DisplayStatus status = display->status();
+    printf("display: ok=%d failed=%d shown_ms=%ld stack_free=%lu\n", status.ok ? 1 : 0, status.failed ? 1 : 0,
+      status.shown_us < 0 ? -1L : static_cast<long>(status.shown_us / 1000),
+      static_cast<unsigned long>(status.stack_free_bytes));
+  } else {
+    printf("display: not started\n");
   }
 }
 
@@ -332,6 +351,47 @@ void PlayNextFile()
   sound_list_next = (sound_list_next + 1) % sound_list_count;
 }
 
+// 画面に確認用の絵を出す。0 起動の絵（無ければ黒）、1 色の帯、2 白、3 黒
+esp_err_t ShowTestPattern(long id)
+{
+  if (display == nullptr) {
+    return ESP_ERR_INVALID_STATE;
+  }
+  switch (id) {
+    case 0:
+      return boot_image != nullptr ? display->Draw(boot_image) : display->Fill(0x0000);
+    case 2:
+      return display->Fill(0xFFFF);
+    case 3:
+      return display->Fill(0x0000);
+    default:
+      break;
+  }
+  // 色の帯。バッファの左から、幅 96 ずつ 赤、緑、青、白、黒。色の順番とバイトの順番を見る。
+  // バッファの左上に 48 × 48 の白い四角を置く。画面のどの角に出るかで、向きを見る
+  constexpr uint16_t BAR_COLORS[] = {0xF800, 0x07E0, 0x001F, 0xFFFF, 0x0000};
+  constexpr size_t BAR_COUNT = sizeof(BAR_COLORS) / sizeof(BAR_COLORS[0]);
+  constexpr size_t MARK_SIZE = 48;
+  const size_t width = board::LCD_H_RES;
+  const size_t height = board::LCD_V_RES;
+  const size_t bar_width = width / BAR_COUNT;
+  uint16_t * pixels = static_cast<uint16_t *>(
+    heap_caps_malloc(width * height * sizeof(uint16_t), MALLOC_CAP_SPIRAM));
+  if (pixels == nullptr) {
+    return ESP_ERR_NO_MEM;
+  }
+  for (size_t y = 0; y < height; ++y) {
+    for (size_t x = 0; x < width; ++x) {
+      const size_t bar = x / bar_width < BAR_COUNT ? x / bar_width : BAR_COUNT - 1;
+      const bool mark = x < MARK_SIZE && y < MARK_SIZE;
+      pixels[y * width + x] = mark ? 0xFFFF : BAR_COLORS[bar];
+    }
+  }
+  const esp_err_t err = display->Draw(reinterpret_cast<const uint8_t *>(pixels));
+  heap_caps_free(pixels);
+  return err;
+}
+
 // i の実行中に押されたキー。a と w は、測定を止めずに音を鳴らす（鳴らしながら IMU の周期を測るため）
 bool OnImuKey(char key)
 {
@@ -382,7 +442,7 @@ void PrintHelp()
     "  b          boot records, newest first (ioe1_err / pm1_err %d = not run)\n"
     "  B          clear boot records\n"
     "  s          scan I2C (0x08-0x77)\n"
-    "  p          power status (PM1, IOE1, chip revision) and sound status\n"
+    "  p          power status (PM1, IOE1, chip revision), sound status and display status\n"
     "  l <0|1>    L3B (M5-Bus 3.3V) off / on\n"
     "  g <0|1>    G39 (M5-Bus pin 21) low / high\n"
     "  d <0|1>    double-click power-off: enable / disable\n"
@@ -394,6 +454,8 @@ void PrintHelp()
     "  w <0|1>    warning sound off / on\n"
     "  n          play the next file in sound/voice and sound/se on the microSD\n"
     "  v <0-100>  volume\n"
+    "  k <0-100>  LCD backlight\n"
+    "  t <0-3>    LCD test picture (0: boot image, 1: color bars, 2: white, 3: black)\n"
     "  h          this help\n",
     BoardPowerReport::NOT_RUN, IMU_STATS_MAX_S, IMU_RAW_MAX_S);
 }
@@ -488,6 +550,22 @@ void Dispatch(const char * line)
         return;
       }
       break;
+    case 'k':
+      if (n == 2 && arg >= 0 && arg <= 100) {
+        if (display == nullptr) {
+          printf("display: not started\n");
+        } else {
+          printf("backlight %ld: %s\n", arg, esp_err_to_name(display->SetBacklight(static_cast<uint8_t>(arg))));
+        }
+        return;
+      }
+      break;
+    case 't':
+      if (n == 2 && arg >= 0 && arg <= 3) {
+        printf("picture %ld: %s\n", arg, esp_err_to_name(ShowTestPattern(arg)));
+        return;
+      }
+      break;
     case 'r':
       if (n == 2 && arg >= 1 && arg <= IMU_RAW_MAX_S) {
         bringup::RunImuRaw(power.bus(), static_cast<int>(arg));
@@ -570,6 +648,16 @@ extern "C" void app_main(void)
   static SoundPlayer player(MakeSoundPlayerConfig(power));
   if (player.Start() == ESP_OK) {
     sound = &player;
+  }
+
+  // 画面。初期化はタスクの中で進むので、ここでは待たない
+  const DisplayConfig display_config = MakeDisplayConfig(power);
+  static Display screen(display_config);
+  if (screen.Start() == ESP_OK) {
+    display = &screen;
+    if (display_config.boot_image_bytes == static_cast<size_t>(board::LCD_H_RES) * board::LCD_V_RES * 2) {
+      boot_image = display_config.boot_image;
+    }
   }
 
   usb_serial_jtag_driver_config_t usb_config = USB_SERIAL_JTAG_DRIVER_CONFIG_DEFAULT();

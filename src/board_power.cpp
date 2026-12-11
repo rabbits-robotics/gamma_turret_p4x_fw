@@ -97,14 +97,54 @@ bool BoardPower::SetSpeakerAmp(bool on)
   return WritePin(board::IOE1_SPK_PWR_EN_PIN, on, false);
 }
 
+bool BoardPower::SetLcdPower(bool on)
+{
+  if (on) {
+    return WritePin(board::IOE1_LCD_PWR_EN_PIN, true, true);
+  }
+  // リセットを HIGH のまま電源を切ると、リセットの線から液晶へ電流が回り込む（出荷時ファームウェアの注意書き）。
+  // 先にリセットを掛けてから切る。リセットを掛けられなくても、電源は切る
+  const bool reset_ok = SetLcdReset(true);
+  const bool power_ok = WritePin(board::IOE1_LCD_PWR_EN_PIN, false, true);
+  return reset_ok && power_ok;
+}
+
+bool BoardPower::SetLcdReset(bool asserted)
+{
+  if (!ioe1_ok_) {
+    return false;
+  }
+  Lock();
+  // オープンドレインの出力にする。ライブラリは、OUTPUT を指定するとプッシュプルに戻すので、
+  // 駆動の種類を別に設定せず、出力への切り替えでオープンドレインを指定する
+  const bool ok = WritePinLocked(board::IOE1_LCD_RST_PIN, !asserted, true, OUTPUT_OPEN_DRAIN);
+  Unlock();
+  return ok;
+}
+
+bool BoardPower::SetBacklight(uint8_t percent)
+{
+  if (!ioe1_ok_) {
+    return false;
+  }
+  if (percent > 100) {
+    percent = 100;
+  }
+  // 周波数、デューティ、プッシュプルの順（出荷時ファームウェアと同じ）。0 のときは PWM を止める
+  Lock();
+  bool ok = ioe1_.setPwmFrequency(board::LCD_BL_PWM_HZ) == M5IOE1_OK;
+  ok = ok && ioe1_.setPwmDuty(board::IOE1_LCD_BL_PWM_CH, percent, false, percent > 0) == M5IOE1_OK;
+  ok = ok && ioe1_.setDriveMode(board::IOE1_LCD_BL_PWM_PIN, M5IOE1_DRIVE_PUSHPULL) == M5IOE1_OK;
+  Unlock();
+  return ok;
+}
+
 bool BoardPower::ReadSdDetect(bool * inserted)
 {
   if (!ioe1_ok_ || inserted == nullptr) {
     return false;
   }
-  if (ioe1_mutex_ != nullptr) {
-    xSemaphoreTake(ioe1_mutex_, portMAX_DELAY);
-  }
+  Lock();
   // カードが無いときにピンが浮かないよう、プルアップを付けてから読む（出荷時ファームウェアと同じ）
   m5ioe1_err_t err = M5IOE1_OK;
   ioe1_.pinModeWithRes(board::IOE1_SD_DETECT_PIN, INPUT_PULLUP, &err);
@@ -112,14 +152,26 @@ bool BoardPower::ReadSdDetect(bool * inserted)
   if (err == M5IOE1_OK) {
     level = ioe1_.digitalReadWithRes(board::IOE1_SD_DETECT_PIN, &err);
   }
-  if (ioe1_mutex_ != nullptr) {
-    xSemaphoreGive(ioe1_mutex_);
-  }
+  Unlock();
   if (err != M5IOE1_OK || level < 0) {
     return false;
   }
   *inserted = level == LOW;
   return true;
+}
+
+void BoardPower::Lock()
+{
+  if (ioe1_mutex_ != nullptr) {
+    xSemaphoreTake(ioe1_mutex_, portMAX_DELAY);
+  }
+}
+
+void BoardPower::Unlock()
+{
+  if (ioe1_mutex_ != nullptr) {
+    xSemaphoreGive(ioe1_mutex_);
+  }
 }
 
 bool BoardPower::WritePin(uint8_t pin, bool on, bool always_set_output)
@@ -128,22 +180,23 @@ bool BoardPower::WritePin(uint8_t pin, bool on, bool always_set_output)
     return false;
   }
   // ライブラリは出力レジスタを読んでから書き戻すので、別のタスクの書き込みと重なると、片方が消える
-  if (ioe1_mutex_ != nullptr) {
-    xSemaphoreTake(ioe1_mutex_, portMAX_DELAY);
-  }
+  Lock();
+  const bool ok = WritePinLocked(pin, on, always_set_output);
+  Unlock();
+  return ok;
+}
+
+bool BoardPower::WritePinLocked(uint8_t pin, bool on, bool always_set_output, uint8_t output_mode)
+{
   // 先に出力の値を書いてから、出力に切り替える（切り替えた瞬間に逆のレベルを出さない）。
   // どちらも、ライブラリがレジスタを読み戻して確かめる
   m5ioe1_err_t err = M5IOE1_OK;
   ioe1_.digitalWriteWithRes(pin, on ? HIGH : LOW, &err);
   if (err == M5IOE1_OK && (always_set_output || (output_pins_ & (1U << pin)) == 0)) {
-    ioe1_.pinModeWithRes(pin, OUTPUT, &err);
+    ioe1_.pinModeWithRes(pin, output_mode, &err);
     if (err == M5IOE1_OK) {
       output_pins_ |= static_cast<uint16_t>(1U << pin);
     }
   }
-  const bool ok = err == M5IOE1_OK;
-  if (ioe1_mutex_ != nullptr) {
-    xSemaphoreGive(ioe1_mutex_);
-  }
-  return ok;
+  return err == M5IOE1_OK;
 }

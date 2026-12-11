@@ -59,6 +59,30 @@ constexpr gpio_num_t SD_SPI_MISO_PIN = GPIO_NUM_8;
 constexpr gpio_num_t SD_SPI_CLK_PIN = GPIO_NUM_10;
 constexpr int SD_SPI_MAX_KHZ = 20000;
 
+// 液晶（480 × 480、MIPI DSI、パネルの IC は ST7102）。電源、リセット、バックライトは IO エキスパンダの先。
+// パネルの設定の値は、出荷時ファームウェアと同じ
+constexpr uint8_t IOE1_LCD_PWR_EN_PIN = M5IOE1_PIN_10;  // HIGH で電源が入る
+constexpr uint8_t IOE1_LCD_RST_PIN = M5IOE1_PIN_11;     // LOW でリセット。オープンドレインで駆動する
+constexpr uint8_t IOE1_LCD_BL_PWM_PIN = M5IOE1_PIN_9;   // バックライト。IO エキスパンダの PWM の 1 番
+constexpr uint8_t IOE1_LCD_BL_PWM_CH = M5IOE1_PWM_CH1;
+constexpr uint16_t LCD_BL_PWM_HZ = 50000;
+constexpr uint16_t LCD_H_RES = 480;
+constexpr uint16_t LCD_V_RES = 480;
+constexpr uint8_t LCD_DSI_LANES = 2;
+constexpr uint32_t LCD_DSI_LANE_MBPS = 700;
+constexpr uint32_t LCD_DPI_CLOCK_MHZ = 24;
+constexpr uint16_t LCD_HSYNC_PULSE = 2;
+constexpr uint16_t LCD_HSYNC_BACK = 40;
+constexpr uint16_t LCD_HSYNC_FRONT = 40;
+constexpr uint16_t LCD_VSYNC_PULSE = 4;
+constexpr uint16_t LCD_VSYNC_BACK = 8;
+constexpr uint16_t LCD_VSYNC_FRONT = 200;
+constexpr int LCD_PHY_LDO_CHANNEL = 3;     // MIPI の PHY の電源。チップの中の LDO
+constexpr int LCD_PHY_LDO_MV = 2500;
+constexpr uint32_t LCD_RESET_LOW_MS = 100;     // リセットを LOW にしておく時間
+constexpr uint32_t LCD_RESET_SETTLE_MS = 120;  // リセットを離してから、コマンドを送るまでの時間
+constexpr uint8_t LCD_DEFAULT_BACKLIGHT_PERCENT = 100;
+
 // M5-Bus の 21 番（G39）。ベース基板では装填サーボの TX。立ち上げ確認アプリで起動の目印に使う
 constexpr gpio_num_t MARKER_PIN = GPIO_NUM_39;
 

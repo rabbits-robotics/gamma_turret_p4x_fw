@@ -1,7 +1,7 @@
 # gamma_turret_p4x_fw
 
 gamma_turret_p4x 基板（M5Stack CoreP4X / ESP32-P4 を載せるベース基板）のファームウェア。
-いま入っているのは、CoreP4X の電源の初期化、スピーカーでの音の再生、CoreP4X を単体で確かめる立ち上げ確認アプリ。モータの制御はまだ入っていない。
+いま入っているのは、CoreP4X の電源の初期化、スピーカーでの音の再生、液晶への起動のロゴの表示、CoreP4X を単体で確かめる立ち上げ確認アプリ。モータの制御はまだ入っていない。
 
 ## システム構成
 
@@ -13,6 +13,7 @@ gamma_turret_p4x 基板（M5Stack CoreP4X / ESP32-P4 を載せるベース基板
   ├── I2C → 電源 IC（M5PM1）、IO エキスパンダ（M5IOE1）、IMU（LSM6DS3TR-C）、音のコーデック（ES8311）
   ├── I2S → 音のコーデック（ES8311） → アンプ → スピーカー
   ├── SPI → microSD（音のファイル）
+  ├── MIPI DSI → 液晶（ST7102、480 × 480）
   └── M5-Bus → 3.3V（IO エキスパンダで入れる）、G39
 ```
 
@@ -21,10 +22,11 @@ gamma_turret_p4x 基板（M5Stack CoreP4X / ESP32-P4 を載せるベース基板
 | 対象 | ペリフェラル | 内容 |
 |---|---|---|
 | 電源 IC | I2C0、100 kHz | M5PM1。入力電圧の読み出し、電源ボタンの設定 |
-| IO エキスパンダ | I2C0、400 kHz | M5IOE1。周辺回路の 3.3V（L3B）、音のコーデックの電源、スピーカーのアンプの入り切りと、microSD の検出。M5-Bus の 3.3V は L3B を通る |
+| IO エキスパンダ | I2C0、400 kHz | M5IOE1。周辺回路の 3.3V（L3B）、音のコーデックの電源、スピーカーのアンプ、液晶の電源とリセットの入り切り、液晶のバックライトの明るさ（PWM）と、microSD の検出。M5-Bus の 3.3V は L3B を通る |
 | IMU | I2C0、400 kHz | LSM6DS3TR-C。立ち上げ確認アプリが 1 kHz で読む |
 | 音のコーデック | I2C0、100 kHz / I2S0 | ES8311。設定と音量は I2C、音は I2S（48 kHz、16 ビット、モノラル）で送る |
 | microSD | SPI3、20 MHz まで | FAT32。音のファイル（WAV）を読む |
+| 液晶 | MIPI DSI（2 レーン、700 Mbps） | 480 × 480、RGB565。パネルの IC は ST7102。画面のバッファは PSRAM に置く |
 | PC | USB-Serial-JTAG | コンソール。側面の USB-C |
 | G39 | GPIO | M5-Bus の 21 番。立ち上げ確認アプリが、起動の目印として High にする |
 
@@ -51,6 +53,8 @@ gamma_turret_p4x 基板（M5Stack CoreP4X / ESP32-P4 を載せるベース基板
 | [M5IOE1](https://github.com/m5stack/M5IOE1) | 1.0.9 | git submodule |
 | [espressif/i2c_bus](https://components.espressif.com/components/espressif/i2c_bus) | 固定していない（1.x） | ESP-IDF のコンポーネント管理がビルド時に取得する |
 | [espressif/esp_codec_dev](https://components.espressif.com/components/espressif/esp_codec_dev) | 1.5.10 以上の 1.x | ESP-IDF のコンポーネント管理がビルド時に取得する |
+| [espressif/cmake_utilities](https://components.espressif.com/components/espressif/cmake_utilities) | 固定していない | ESP-IDF のコンポーネント管理がビルド時に取得する（`esp_lcd_st7102` が使う） |
+| esp_lcd_st7102 | 1.0.0 | `components/esp_lcd_st7102` に写しを置いている。Espressif 製（Apache-2.0）で、CoreP4X の出荷時ファームウェアに同梱されているもの。部品の登録所には無い |
 
 ```bash
 git submodule update --init
@@ -64,8 +68,14 @@ VS Code + PlatformIO IDE 拡張機能。platform とボードの定義は `platf
 - pioarduino は、依存として pioarduino 版の PlatformIO Core を入れ、公式の Core を置き換える。platform と Core の版は対で使う
 - framework は ESP-IDF
 - Windows では VS Code か PowerShell からビルドする。Git Bash（MSYS）からだと、ツールのインストーラが非対応として止まる
-- 初回のビルドは、`espressif/i2c_bus` と `espressif/esp_codec_dev` を取得するのでネットワークが要る
+- 初回のビルドは、`espressif/i2c_bus`、`espressif/esp_codec_dev`、`espressif/cmake_utilities`（`esp_lcd_st7102` が使う）を取得するのでネットワークが要る
 - チップの版は `sdkconfig.defaults` で v3.0 以上向けにしている。v3 未満のチップでは動かない（v3 未満と v3 以上のバイナリには互換が無い）
+- アプリのパーティションは 1.5 MB（`partitions_singleapp_large.csv`）。`platformio.ini` の `board_build.partitions` と `sdkconfig.defaults` の両方で指定している。アプリの大きさの上限は `platformio.ini` の `board_upload.maximum_size` で、超えるとビルドがエラーで止まる
+- 起動のロゴは `assets/logo.png`（元の絵）を変換した `assets/logo_480x480.rgb565` で、ビルドでファームウェアに埋め込まれる。絵を差し替えたら、リポジトリの直下で [ffmpeg](https://ffmpeg.org/) で変換し直す。切り出す範囲（`crop`）は絵に合わせる。最後の `hflip,vflip` は、液晶の向きに合わせて 180° 回すためのもの
+
+```bash
+ffmpeg -f lavfi -i "color=c=black:s=480x480" -i assets/logo.png -filter_complex "[1:v]crop=561:653:120:34,scale=-2:420:flags=lanczos[i];[0:v][i]overlay=x=(W-w)/2:y=(H-h)/2:format=auto,hflip,vflip" -frames:v 1 -f rawvideo -pix_fmt rgb565le assets/logo_480x480.rgb565
+```
 
 ## ビルド・書き込み
 
@@ -92,7 +102,7 @@ pio run -e bringup_test --target upload --upload-port <ポート>
 | `b` | 起動の記録を、新しい順に出す |
 | `B` | 起動の記録と通し番号を消す |
 | `s` | I2C のアドレス 0x08〜0x77 を走査して、応答したアドレスを出す |
-| `p` | 電源の状態を出す。電源 IC の入力電圧、5V の入出力の電圧、バッテリー電圧、電源の種類、電源の設定。IO エキスパンダの方向と出力のレジスタ、microSD の検出（`microSD detect`、1 ならカードが入っている）。チップの版。音の状態 |
+| `p` | 電源の状態を出す。電源 IC の入力電圧、5V の入出力の電圧、バッテリー電圧、電源の種類、電源の設定。IO エキスパンダの方向、出力、入力、駆動の種類（1 がオープンドレイン）のレジスタ、microSD の検出（`microSD detect`、1 ならカードが入っている）。チップの版。音の状態。画面の状態 |
 | `l <0\|1>` | L3B（M5-Bus の 3.3V）を切る / 入れる |
 | `g <0\|1>` | G39 を Low / High にする |
 | `d <0\|1>` | 電源ボタンの 2 回押しでの電源断を、有効 / 無効にする |
@@ -104,6 +114,8 @@ pio run -e bringup_test --target upload --upload-port <ポート>
 | `w <0\|1>` | 警告を切る / 入れる。入っている間、警告音を繰り返す |
 | `n` | microSD の `sound/voice/` と `sound/se/` の WAV を、押すたびに 1 つずつ鳴らす。順番は、フォルダの名前を含めた名前の順（`se/` が先）。64 個まで |
 | `v <0-100>` | 音量を変える。保存はしない |
+| `k <0-100>` | 液晶のバックライトの明るさを変える。保存はしない |
+| `t <0-3>` | 液晶に確認用の絵を出す。0 起動のロゴ、1 色の帯（赤、緑、青、白、黒）と白い四角の目印、2 白、3 黒 |
 | `h` | コマンドの一覧 |
 
 - `b` の行は `B,` で始まる。項目の並びは、最初に出る見出しの行のとおり。時刻の単位は µs。`ioe1_err` と `pm1_err` の `-100` は、手前の段が失敗して初期化を呼ばなかったことを表す。`ioe1_attempts` は、IO エキスパンダの初期化を呼んだ回数。`power_config` の bit3 は 5V の昇圧出力、`wake_source` は電源 IC が起きた理由（bit1 入力の挿入、bit2 電源ボタン、bit6 5V の入出力の挿入）
@@ -111,6 +123,9 @@ pio run -e bringup_test --target upload --upload-port <ポート>
 - `i` の行は `I,` で始まる。周期（平均、最小、最大）、周期が 1000 µs から 200 µs を超えて外れた回数、1500 µs を超えた回数、ジャイロと加速度の平均と標準偏差を出す。標準偏差は、1 kHz の生の値と、10 回ぶんを平均して 100 Hz にした値の 2 通り
 - `r` の行は `R,` で始まる。時刻 [µs] のあとに、ジャイロ 3 軸と加速度 3 軸の生の値が続く。ジャイロは 0.070 dps、加速度は 0.000244 g を掛けると物理量になる
 - `p` の音の状態は `sound:` で始まる。`codec` はコーデックを初期化できたか、`sd` は microSD をマウントできたか、`warning` は警告が入っているか、`from_file` は警告音をファイルから鳴らしているか（0 ならブザー音）、`played` は最後まで鳴らしたファイルの数、`failed` は鳴らせなかったファイルの数、`stack_free` は再生のタスクのスタックの、いままでの最小の空き [バイト]
+- `p` の画面の状態は `display:` で始まる。`ok` は液晶の初期化の手順が最後まで通ったか（液晶からの応答は確かめていないので、絵が出ているかは目で見る）、`failed` は初期化に失敗したか、`shown_ms` はロゴを出してバックライトを入れた時刻 [ms]（まだなら -1）、`stack_free` は初期化のタスクのスタックの最小の空き [バイト]（初期化が終わるまでは 0）
+- `t 1` の色の帯と目印は、画面のバッファの並びのまま出す。液晶は、バッファを 180° 回した向きに付いているので、目印は右下、帯は右から 赤、緑、青、白、黒 に見える
+- `k` と `t` は、液晶の初期化が終わる前と、失敗したあとは、エラーの名前（`ESP_ERR_INVALID_STATE` など）を出す
 - 立ち上げ確認アプリは、起動したときには音を鳴らさない。`a` や `n` で、同じ音声が再生中か待っている、または待ちがいっぱいのときは、`busy or duplicated` と出す
 
 ## 運用上の注意
@@ -123,6 +138,8 @@ pio run -e bringup_test --target upload --upload-port <ポート>
   - ファイル名は、英数字と `_` だけにする。長さは、フォルダの名前を含めて 63 文字まで（例: `voice/xxx.wav`）
   - カードは、電源を入れる前に挿す。起動したときに 1 回だけ見る
 - microSD が無い、ファイルが無いときも、止まらずに動く。音声は鳴らず、警告音はブザー音になる
+- 起動のロゴは、ファームウェアに入っている。microSD が無くても出る
+- 液晶の初期化に失敗したとき（PSRAM が使えないときなど）は、液晶の電源を切って、ほかの動きを続ける。ログに `display: init failed` と出る。電源を切れなかったときは `could not power the LCD off` と出る
 
 | 出来事 | ファイル | 鳴るとき |
 |---|---|---|
@@ -157,6 +174,13 @@ pio run -e bringup_test --target upload --upload-port <ポート>
 - スピーカーのアンプは、鳴らす間だけ入れる。鳴らしていないときの雑音と消費電力を避けるため
 - スピーカーのアンプのピンは、出力への切り替えを最初の 1 回だけにして、I2C のやり取りを減らす。同じバスの IMU の読み出しを待たせないため。3.3V（L3B）のピンは、毎回、出力に切り替えて確かめる
 - 再生、コーデック、microSD、WAV、ブザー音のコードは、このファームウェアの電源の扱いと出来事の表を参照しない。共通ライブラリへ移せるようにするため
+- 画面も、専用のタスク 1 つで初期化する。最初にバックライトを切り、ロゴを描いてから入れる。液晶の初期化には約 0.5 秒の待ちがあり、電源の初期化と制御を、そのために待たせないため。バックライトを先に切るのは、IO エキスパンダがマイコンのリセットをまたいで出力を保つので、初期化の途中の画面を見せないため。初期化が終わると、タスクは終わる
+- 液晶の初期化に失敗しても、再起動しない。画面のために、音と制御を巻き込まないため
+- ロゴは、液晶にそのまま送れる形に変換して、ファームウェアに埋め込む。microSD が無くても出すため。向きも変換のときに合わせ、実行時には回さない
+- PSRAM は、起動時（アプリが動き出す前）に初期化する。液晶のドライバが画面のバッファを PSRAM に置くため。PSRAM は、PSRAM を指定した確保だけに使い、ふつうの `malloc` と FAT のバッファは内蔵の RAM のままにする
+- リセットから 3.3V（L3B）を入れるまでは、約 0.39 秒。このうち、PSRAM の初期化（タイミングの調整）が約 0.16 秒、ブートローダがアプリ（ロゴを含めて約 1 MB）を読んで検証する時間が約 0.15 秒。PSRAM の速さを 20 MHz に落とすと調整は要らなくなるが、液晶の読み出しが間に合わない
+- 液晶のリセットの線は、オープンドレインで駆動する。IO エキスパンダのライブラリは、ピンを `OUTPUT` にするたびにプッシュプルへ戻すので、出力への切り替えで `OUTPUT_OPEN_DRAIN` を指定する
+- 画面のコード（`src/display.hpp/.cpp`）は、このファームウェアの電源の扱いとピンの表を参照しない。共通ライブラリへ移せるようにするため
 
 ## ライセンス
 

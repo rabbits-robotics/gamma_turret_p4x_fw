@@ -1,13 +1,16 @@
 // CoreP4X の立ち上げ確認アプリ（設計書 docs/superpowers/specs/2026-12-07-corep4x-bringup-design.md）
 //
 // 通常の app_main の代わりに動く。起動のたびに、時刻と電源の初期化の結果を NVS に記録し、
-// USB コンソールからの 1 行のコマンドで、記録の読み出し、I2C の走査、電源の状態、IMU の読み出しを行う。
+// USB コンソールからの 1 行のコマンドで、記録の読み出し、I2C の走査、電源の状態、IMU の読み出し、音の再生を行う。
 // USB をつながずに 5V だけで起動した回も、あとから USB をつないで b で読める。
 
 #ifdef GAMMA_BRINGUP_TEST
 
 #include <cstdio>
+#include <cstdlib>
+#include <cstring>
 
+#include <dirent.h>
 #include <driver/gpio.h>
 #include <driver/i2c_master.h>
 #include <driver/usb_serial_jtag.h>
@@ -20,10 +23,13 @@
 #include <freertos/task.h>
 #include <nvs.h>
 #include <nvs_flash.h>
+#include <strings.h>
 
 #include "board.hpp"
 #include "board_power.hpp"
 #include "bringup_imu.hpp"
+#include "sound_player.hpp"
+#include "sound_table.hpp"
 
 namespace
 {
@@ -34,6 +40,7 @@ constexpr uint32_t RECORD_SLOTS = 16;  // 残す起動の記録の数。古い�
 constexpr int I2C_PROBE_TIMEOUT_MS = 20;
 constexpr long IMU_STATS_MAX_S = 3600;
 constexpr long IMU_RAW_MAX_S = 10;
+constexpr size_t SOUND_LIST_MAX = 64;  // n で順に鳴らすファイルの数の上限
 
 // 起動 1 回ぶんの記録。NVS に blob で置くので、項目を変えたら古い記録は大きさが合わずに読み飛ばされる
 struct BootRecord
@@ -52,6 +59,12 @@ struct BootRecord
 };
 
 BoardPower power;
+SoundPlayer * sound = nullptr;  // app_main で作る。作れなければ nullptr のまま
+
+// n で順に鳴らすファイルの一覧（SOUND_DIR からの相対パス）
+char sound_list[SOUND_LIST_MAX][SOUND_PATH_MAX];
+size_t sound_list_count = 0;
+size_t sound_list_next = 0;
 
 void SlotKey(uint32_t seq, char * key, size_t size)
 {
@@ -236,9 +249,104 @@ void PrintPower()
     PrintHex("IOE1 mode", err, reg);
     err = static_cast<int>(ioe1.getOutputReg(&reg));
     PrintHex("IOE1 output", err, reg);
+    bool inserted = false;
+    if (power.ReadSdDetect(&inserted)) {
+      printf("microSD detect: %d (1: card inserted)\n", inserted ? 1 : 0);
+    } else {
+      printf("microSD detect: read failed\n");
+    }
   } else {
     printf("IOE1: not initialized\n");
   }
+
+  if (sound != nullptr) {
+    const SoundStatus status = sound->status();
+    printf("sound: codec=%d sd=%d warning=%d from_file=%d played=%lu failed=%lu stack_free=%lu\n",
+      status.codec_ok ? 1 : 0, status.sd_mounted ? 1 : 0, status.warning_on ? 1 : 0,
+      status.warning_from_file ? 1 : 0, static_cast<unsigned long>(status.files_played),
+      static_cast<unsigned long>(status.files_failed), static_cast<unsigned long>(status.stack_free_bytes));
+  } else {
+    printf("sound: not started\n");
+  }
+}
+
+// SOUND_DIR の下のフォルダ sub にある .wav を、一覧に足す
+void AddSoundFiles(const char * sub)
+{
+  char dir_path[96];
+  snprintf(dir_path, sizeof(dir_path), "%s/%s", SOUND_DIR, sub);
+  DIR * dir = opendir(dir_path);
+  if (dir == nullptr) {
+    return;
+  }
+  while (sound_list_count < SOUND_LIST_MAX) {
+    const struct dirent * entry = readdir(dir);
+    if (entry == nullptr) {
+      break;
+    }
+    const size_t length = strlen(entry->d_name);
+    if (entry->d_name[0] == '.' || length < 5 || strcasecmp(entry->d_name + length - 4, ".wav") != 0) {
+      continue;
+    }
+    const int written = snprintf(sound_list[sound_list_count], SOUND_PATH_MAX, "%s/%s", sub, entry->d_name);
+    if (written > 0 && static_cast<size_t>(written) < SOUND_PATH_MAX) {
+      ++sound_list_count;
+    } else {
+      printf("skipped (path is longer than %u characters): %s/%s\n", static_cast<unsigned>(SOUND_PATH_MAX - 1), sub,
+        entry->d_name);
+    }
+  }
+  if (sound_list_count >= SOUND_LIST_MAX && readdir(dir) != nullptr) {
+    printf("more than %u files, the rest are skipped\n", static_cast<unsigned>(SOUND_LIST_MAX));
+  }
+  closedir(dir);
+}
+
+// microSD の音を、押すたびに 1 つずつ順に鳴らす。一覧は、最初に見つかったときに 1 回だけ作る
+void PlayNextFile()
+{
+  if (sound == nullptr) {
+    printf("sound: not started\n");
+    return;
+  }
+  if (sound_list_count == 0) {
+    AddSoundFiles("voice");
+    AddSoundFiles("se");
+    qsort(sound_list, sound_list_count, SOUND_PATH_MAX, [](const void * a, const void * b) {
+        return strcmp(static_cast<const char *>(a), static_cast<const char *>(b));
+      });
+    sound_list_next = 0;
+  }
+  if (sound_list_count == 0) {
+    printf("no .wav files in %s/voice and %s/se\n", SOUND_DIR, SOUND_DIR);
+    return;
+  }
+  const char * path = sound_list[sound_list_next];
+  if (!sound->Play(path)) {
+    // 次へ進めない。もう一度 n を押すと、同じファイルを試す
+    printf("[%u/%u] %s (busy or duplicated)\n", static_cast<unsigned>(sound_list_next + 1),
+      static_cast<unsigned>(sound_list_count), path);
+    return;
+  }
+  printf("[%u/%u] %s\n", static_cast<unsigned>(sound_list_next + 1), static_cast<unsigned>(sound_list_count), path);
+  sound_list_next = (sound_list_next + 1) % sound_list_count;
+}
+
+// i の実行中に押されたキー。a と w は、測定を止めずに音を鳴らす（鳴らしながら IMU の周期を測るため）
+bool OnImuKey(char key)
+{
+  if (sound == nullptr) {
+    return false;
+  }
+  if (key == 'a') {
+    PlaySound(*sound, Sound::BOOT);
+    return true;
+  }
+  if (key == 'w') {
+    sound->SetWarning(!sound->status().warning_on);
+    return true;
+  }
+  return false;
 }
 
 void SetDoubleOffDisable(bool disable)
@@ -274,14 +382,18 @@ void PrintHelp()
     "  b          boot records, newest first (ioe1_err / pm1_err %d = not run)\n"
     "  B          clear boot records\n"
     "  s          scan I2C (0x08-0x77)\n"
-    "  p          power status (PM1, IOE1, chip revision)\n"
+    "  p          power status (PM1, IOE1, chip revision) and sound status\n"
     "  l <0|1>    L3B (M5-Bus 3.3V) off / on\n"
     "  g <0|1>    G39 (M5-Bus pin 21) low / high\n"
     "  d <0|1>    double-click power-off: enable / disable\n"
     "  o <0|1>    PM1 5V boost output off / on\n"
-    "  i <sec>    read IMU at 1 kHz and print statistics (1-%ld s, any key to stop)\n"
+    "  i <sec>    read IMU at 1 kHz and print statistics (1-%ld s; a / w play sounds, any other key stops)\n"
     "  r <sec>    read IMU at 1 kHz and print raw CSV (1-%ld s)\n"
     "  c <ctrl1_xl> <ctrl2_g> [<reg> <val>]...  IMU registers for the next i / r (hex)\n"
+    "  a          play the boot voice\n"
+    "  w <0|1>    warning sound off / on\n"
+    "  n          play the next file in sound/voice and sound/se on the microSD\n"
+    "  v <0-100>  volume\n"
     "  h          this help\n",
     BoardPowerReport::NOT_RUN, IMU_STATS_MAX_S, IMU_RAW_MAX_S);
 }
@@ -335,7 +447,44 @@ void Dispatch(const char * line)
       break;
     case 'i':
       if (n == 2 && arg >= 1 && arg <= IMU_STATS_MAX_S) {
-        bringup::RunImuStats(power.bus(), static_cast<int>(arg));
+        // 測定の中の w で警告の入り切りが変わっていたら、始める前の状態に戻して抜ける
+        const bool warning_before = sound != nullptr && sound->status().warning_on;
+        bringup::RunImuStats(power.bus(), static_cast<int>(arg), OnImuKey);
+        if (sound != nullptr && sound->status().warning_on != warning_before) {
+          sound->SetWarning(warning_before);
+        }
+        return;
+      }
+      break;
+    case 'a':
+      if (sound == nullptr) {
+        printf("sound: not started\n");
+      } else if (!PlaySound(*sound, Sound::BOOT)) {
+        printf("busy or duplicated\n");
+      }
+      return;
+    case 'w':
+      if (has_switch) {
+        if (sound == nullptr) {
+          printf("sound: not started\n");
+        } else {
+          sound->SetWarning(arg == 1);
+          printf("warning %s\n", arg == 1 ? "on" : "off");
+        }
+        return;
+      }
+      break;
+    case 'n':
+      PlayNextFile();
+      return;
+    case 'v':
+      if (n == 2 && arg >= 0 && arg <= 100) {
+        if (sound == nullptr) {
+          printf("sound: not started\n");
+        } else {
+          sound->SetVolume(static_cast<int>(arg));
+          printf("volume %ld\n", arg);
+        }
         return;
       }
       break;
@@ -415,6 +564,13 @@ extern "C" void app_main(void)
     }
   }
   const esp_err_t save_err = SaveBootRecord(record);
+
+  // 音。コーデックの電源を入れて、再生のタスクを始める。初期化はタスクの中で進むので、ここでは待たない
+  power.SetAudioPower(true);
+  static SoundPlayer player(MakeSoundPlayerConfig(power));
+  if (player.Start() == ESP_OK) {
+    sound = &player;
+  }
 
   usb_serial_jtag_driver_config_t usb_config = USB_SERIAL_JTAG_DRIVER_CONFIG_DEFAULT();
   usb_config.tx_buffer_size = 4096;  // r の CSV をまとめて出す

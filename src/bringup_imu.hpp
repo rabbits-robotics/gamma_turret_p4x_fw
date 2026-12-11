@@ -17,8 +17,9 @@ namespace bringup
 // 集計（i）の物理量への換算は ±2000 dps / ±8 g のままなので、レンジを変えたときは生の値（r）で見る
 void SetImuConfig(uint8_t ctrl1_xl, uint8_t ctrl2_g, const uint8_t * extra, int extra_pairs);
 
-// IMU を 1 kHz で seconds 秒読み、集計を標準出力に出す。キーが押されたら、そこまでの集計を出してやめる
-void RunImuStats(i2c_master_bus_handle_t bus, int seconds);
+// IMU を 1 kHz で seconds 秒読み、集計を標準出力に出す。キーが押されたら、そこまでの集計を出してやめる。
+// on_key を渡すと、押されたキーをまず on_key に渡し、真が返ったキーではやめない（読みながら別の操作をするため）
+void RunImuStats(i2c_master_bus_handle_t bus, int seconds, bool (* on_key)(char key) = nullptr);
 
 // IMU を 1 kHz で seconds 秒読んでメモリにため、終わってから CSV を標準出力に出す
 void RunImuRaw(i2c_master_bus_handle_t bus, int seconds);

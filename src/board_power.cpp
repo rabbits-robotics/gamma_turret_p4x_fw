@@ -39,6 +39,11 @@ BoardPowerReport BoardPower::Init()
     return report;
   }
 
+  // IO エキスパンダへの書き込みの排他。作れなくても起動を止めない（排他なしで続ける）
+  if (ioe1_mutex_ == nullptr) {
+    ioe1_mutex_ = xSemaphoreCreateMutex();
+  }
+
   // IO エキスパンダ。応答するまでやり直し、触る前のレジスタを読んでから、L3B を入れる
   const int64_t ioe1_start_us = esp_timer_get_time();
   while (true) {
@@ -77,23 +82,68 @@ BoardPowerReport BoardPower::Init()
 
 bool BoardPower::SetL3b(bool on)
 {
+  return WritePin(board::IOE1_L3B_EN_PIN, on, true);
+}
+
+bool BoardPower::SetAudioPower(bool on)
+{
+  return WritePin(board::IOE1_AUDIO_PWR_EN_PIN, on, true);
+}
+
+bool BoardPower::SetSpeakerAmp(bool on)
+{
+  // 鳴らすたびに呼ばれるので、出力への切り替えは最初の 1 回だけにして、I2C のやり取りを減らす。
+  // 同じバスの IMU の読み出しを待たせないため
+  return WritePin(board::IOE1_SPK_PWR_EN_PIN, on, false);
+}
+
+bool BoardPower::ReadSdDetect(bool * inserted)
+{
+  if (!ioe1_ok_ || inserted == nullptr) {
+    return false;
+  }
+  if (ioe1_mutex_ != nullptr) {
+    xSemaphoreTake(ioe1_mutex_, portMAX_DELAY);
+  }
+  // カードが無いときにピンが浮かないよう、プルアップを付けてから読む（出荷時ファームウェアと同じ）
+  m5ioe1_err_t err = M5IOE1_OK;
+  ioe1_.pinModeWithRes(board::IOE1_SD_DETECT_PIN, INPUT_PULLUP, &err);
+  int level = -1;
+  if (err == M5IOE1_OK) {
+    level = ioe1_.digitalReadWithRes(board::IOE1_SD_DETECT_PIN, &err);
+  }
+  if (ioe1_mutex_ != nullptr) {
+    xSemaphoreGive(ioe1_mutex_);
+  }
+  if (err != M5IOE1_OK || level < 0) {
+    return false;
+  }
+  *inserted = level == LOW;
+  return true;
+}
+
+bool BoardPower::WritePin(uint8_t pin, bool on, bool always_set_output)
+{
   if (!ioe1_ok_) {
     return false;
   }
-  // 先に出力の値を書いてから、出力に切り替える（切り替えた瞬間に逆のレベルを出さない）
+  // ライブラリは出力レジスタを読んでから書き戻すので、別のタスクの書き込みと重なると、片方が消える
+  if (ioe1_mutex_ != nullptr) {
+    xSemaphoreTake(ioe1_mutex_, portMAX_DELAY);
+  }
+  // 先に出力の値を書いてから、出力に切り替える（切り替えた瞬間に逆のレベルを出さない）。
+  // どちらも、ライブラリがレジスタを読み戻して確かめる
   m5ioe1_err_t err = M5IOE1_OK;
-  ioe1_.digitalWriteWithRes(board::IOE1_L3B_EN_PIN, on ? HIGH : LOW, &err);
-  if (err != M5IOE1_OK) {
-    return false;
+  ioe1_.digitalWriteWithRes(pin, on ? HIGH : LOW, &err);
+  if (err == M5IOE1_OK && (always_set_output || (output_pins_ & (1U << pin)) == 0)) {
+    ioe1_.pinModeWithRes(pin, OUTPUT, &err);
+    if (err == M5IOE1_OK) {
+      output_pins_ |= static_cast<uint16_t>(1U << pin);
+    }
   }
-  ioe1_.pinModeWithRes(board::IOE1_L3B_EN_PIN, OUTPUT, &err);  // ライブラリが方向レジスタを読み戻して確かめる
-  if (err != M5IOE1_OK) {
-    return false;
+  const bool ok = err == M5IOE1_OK;
+  if (ioe1_mutex_ != nullptr) {
+    xSemaphoreGive(ioe1_mutex_);
   }
-  uint16_t reg = 0;
-  if (ioe1_.getOutputReg(&reg) != M5IOE1_OK) {
-    return false;
-  }
-  const bool is_on = (reg & (1U << board::IOE1_L3B_EN_PIN)) != 0;
-  return is_on == on;
+  return ok;
 }

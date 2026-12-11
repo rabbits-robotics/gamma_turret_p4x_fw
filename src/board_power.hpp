@@ -10,6 +10,8 @@
 
 #include <driver/i2c_master.h>
 #include <esp_err.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/semphr.h>
 
 #include <M5IOE1.h>
 #include <M5PM1.h>
@@ -37,6 +39,14 @@ public:
   // L3B（M5-Bus の 3.3V）を入り切りする。書いたあと出力レジスタを読み戻し、そのとおりなら true
   bool SetL3b(bool on);
 
+  // 音の電源を入り切りする。戻り値は SetL3b と同じ。Init では入れない。
+  // SetL3b と合わせて、別々のタスクから同時に呼んでよい
+  bool SetAudioPower(bool on);   // コーデック
+  bool SetSpeakerAmp(bool on);   // スピーカーのアンプ
+
+  // microSD が入っているかを、検出のピンで読む。読めたら true を返し、*inserted に結果を入れる
+  bool ReadSdDetect(bool * inserted);
+
   // Init が失敗していれば nullptr
   i2c_master_bus_handle_t bus() const {return bus_;}
   bool ioe1_ok() const {return ioe1_ok_;}
@@ -45,7 +55,13 @@ public:
   M5IOE1 & ioe1() {return ioe1_;}
 
 private:
+  // IO エキスパンダのピンを 1 本、出力にして書く。レジスタを読み戻して、そのとおりなら true。
+  // always_set_output が偽なら、出力への切り替えは、そのピンで最初に呼ばれたときだけ行う
+  bool WritePin(uint8_t pin, bool on, bool always_set_output);
+
   i2c_master_bus_handle_t bus_ = nullptr;
+  SemaphoreHandle_t ioe1_mutex_ = nullptr;  // IO エキスパンダへの書き込みの排他。作れなければ nullptr のまま
+  uint16_t output_pins_ = 0;                // WritePin で出力に切り替えたピン（ビットごと）
   M5IOE1 ioe1_;
   M5PM1 pm1_;
   bool ioe1_ok_ = false;

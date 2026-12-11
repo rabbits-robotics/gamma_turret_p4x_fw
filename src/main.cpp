@@ -1,6 +1,6 @@
 // gamma_turret_p4x_fw: 通常のファームウェア
 //
-// いまは電源を初期化して、結果を 1 回ログに出すだけ。制御は、ベース基板ができてから移す。
+// いまは電源を初期化して、結果を 1 回ログに出し、起動の音声を鳴らすだけ。制御は、ベース基板ができてから移す。
 // 立ち上げ確認アプリ（bringup_test.cpp）のときは、この app_main を外す。
 
 #ifndef GAMMA_BRINGUP_TEST
@@ -10,6 +10,8 @@
 #include <freertos/task.h>
 
 #include "board_power.hpp"
+#include "sound_player.hpp"
+#include "sound_table.hpp"
 
 namespace
 {
@@ -28,6 +30,17 @@ extern "C" void app_main(void)
     static_cast<unsigned>(report.ioe1_mode_before), static_cast<unsigned>(report.ioe1_output_before));
   ESP_LOGI(TAG, "board power: l3b_on=%lld us, done=%lld us",
     static_cast<long long>(report.l3b_on_us), static_cast<long long>(report.done_us));
+
+  // 音。コーデックの電源を入れて、再生のタスクを始める。初期化はタスクの中で進むので、ここでは待たない
+  if (!power.SetAudioPower(true)) {
+    ESP_LOGW(TAG, "audio power was not turned on");
+  }
+  static SoundPlayer sound(MakeSoundPlayerConfig(power));
+  const esp_err_t sound_err = sound.Start();
+  if (sound_err != ESP_OK) {
+    ESP_LOGW(TAG, "sound player did not start: %s", esp_err_to_name(sound_err));
+  }
+  PlaySound(sound, Sound::BOOT);
 
   while (true) {
     vTaskDelay(pdMS_TO_TICKS(1000));

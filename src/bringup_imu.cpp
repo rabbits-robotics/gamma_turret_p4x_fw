@@ -116,6 +116,7 @@ struct Session
   RawSample * raw = nullptr;  // nullptr なら集計だけ
   uint32_t raw_capacity = 0;
   uint32_t raw_count = 0;
+  bool (* on_key)(char key) = nullptr;  // 真を返したキーでは止めない。nullptr なら、どのキーでも止める
 };
 
 bool ReadRegs(i2c_master_dev_handle_t dev, uint8_t reg, uint8_t * data, size_t size)
@@ -179,17 +180,17 @@ bool Configure(i2c_master_dev_handle_t dev)
   return true;
 }
 
-// USB コンソールにキー入力が来ていれば true（ブロックしない）。改行は無視する
+// USB コンソールに来ているキーを 1 つ返す。来ていなければ 0（ブロックしない）。改行は無視する
 // （CRLF で送られた行の LF が、コマンドを読んだあとに残っている）
-bool PollKey()
+char PollKey()
 {
   uint8_t b = 0;
   while (usb_serial_jtag_read_bytes(&b, 1, 0) > 0) {
     if (b != '\r' && b != '\n') {
-      return true;
+      return static_cast<char>(b);
     }
   }
-  return false;
+  return 0;
 }
 
 void OnTimer(void * arg)
@@ -333,12 +334,13 @@ bool Run(i2c_master_bus_handle_t bus, int seconds, Session & s)
     } else {
       printf("reading IMU at 1 kHz for %d s ...\n", seconds);
       fflush(stdout);
-      // 読んでいる間は何も出さない（I2C ドライバのエラーのログも止める）。キーが来たら止める
+      // 読んでいる間は何も出さない（I2C ドライバのエラーのログも止める）。キーが来たら止める（on_key が受け取ったキーを除く）
       const esp_log_level_t log_level = esp_log_level_get(I2C_LOG_TAG);
       esp_log_level_set(I2C_LOG_TAG, ESP_LOG_NONE);
       while (!s.done.load()) {
         vTaskDelay(pdMS_TO_TICKS(100));
-        if (PollKey()) {
+        const char key = PollKey();
+        if (key != 0 && (s.on_key == nullptr || !s.on_key(key))) {
           s.stop.store(true);
         }
       }
@@ -416,9 +418,10 @@ void SetImuConfig(uint8_t ctrl1_xl, uint8_t ctrl2_g, const uint8_t * extra, int 
     static_cast<unsigned>(ctrl2_g_value), extra_count);
 }
 
-void RunImuStats(i2c_master_bus_handle_t bus, int seconds)
+void RunImuStats(i2c_master_bus_handle_t bus, int seconds, bool (* on_key)(char key))
 {
   Session session;  // Run はタスクが終わるまで戻らないので、スタックに置いてよい
+  session.on_key = on_key;
   if (Run(bus, seconds, session)) {
     PrintStats(session.stats);
   }

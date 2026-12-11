@@ -16,3 +16,6 @@ CONFIG_ESP_CONSOLE_SECONDARY_NONE=y
 
 # main タスクのスタック。既定の 3584 B だと引数の多い ESP_LOGI で溢れる
 CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192
+
+# microSD の長いファイル名を読めるようにする（既定では 8.3 形式の名前しか読めない）
+CONFIG_FATFS_LFN_HEAP=y

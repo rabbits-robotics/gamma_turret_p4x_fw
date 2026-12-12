@@ -122,6 +122,18 @@ bool BoardPower::SetLcdReset(bool asserted)
   return ok;
 }
 
+bool BoardPower::SetTouchReset(bool asserted)
+{
+  if (!ioe1_ok_) {
+    return false;
+  }
+  Lock();
+  // 液晶のリセットと同じく、出力への切り替えでオープンドレインを指定する
+  const bool ok = WritePinLocked(board::IOE1_TOUCH_RST_PIN, !asserted, true, OUTPUT_OPEN_DRAIN);
+  Unlock();
+  return ok;
+}
+
 bool BoardPower::SetBacklight(uint8_t percent)
 {
   if (!ioe1_ok_) {

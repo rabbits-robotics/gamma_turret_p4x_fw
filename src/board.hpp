@@ -83,6 +83,15 @@ constexpr uint32_t LCD_RESET_LOW_MS = 100;     // リセットを LOW にして�
 constexpr uint32_t LCD_RESET_SETTLE_MS = 120;  // リセットを離してから、コマンドを送るまでの時間
 constexpr uint8_t LCD_DEFAULT_BACKLIGHT_PERCENT = 100;
 
+// タッチ（CST3xx）。本体の I2C につながっている。リセットは IO エキスパンダの先、割り込みは GPIO。
+// 設定の値は、出荷時ファームウェアと同じ
+constexpr uint8_t TOUCH_I2C_ADDR = 0x58;
+constexpr uint32_t TOUCH_I2C_HZ = 400000;
+constexpr gpio_num_t TOUCH_INT_PIN = GPIO_NUM_1;       // LOW で有効
+constexpr uint8_t IOE1_TOUCH_RST_PIN = M5IOE1_PIN_8;   // LOW でリセット。オープンドレインで駆動する
+constexpr uint32_t TOUCH_RESET_LOW_MS = 100;           // リセットを LOW にしておく時間
+constexpr uint32_t TOUCH_RESET_SETTLE_MS = 100;        // リセットを離してから、読み書きを始めるまでの時間
+
 // M5-Bus の 21 番（G39）。ベース基板では装填サーボの TX。立ち上げ確認アプリで起動の目印に使う
 constexpr gpio_num_t MARKER_PIN = GPIO_NUM_39;
 

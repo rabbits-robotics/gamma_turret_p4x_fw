@@ -50,6 +50,9 @@ public:
   bool SetLcdReset(bool asserted);     // 真でリセット（LOW）。オープンドレインの出力で駆動する
   bool SetBacklight(uint8_t percent);  // 0〜100。0 で PWM を止める
 
+  // タッチのリセット。真でリセット（LOW）。オープンドレインの出力で駆動する。待ちは、呼ぶ側が入れる
+  bool SetTouchReset(bool asserted);
+
   // microSD が入っているかを、検出のピンで読む。読めたら true を返し、*inserted に結果を入れる
   bool ReadSdDetect(bool * inserted);
 

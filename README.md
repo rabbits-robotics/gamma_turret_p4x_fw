@@ -52,8 +52,9 @@ gamma_turret_p4x 基板（M5Stack CoreP4X / ESP32-P4 を載せるベース基板
 |---|---|---|
 | [M5PM1](https://github.com/m5stack/M5PM1) | 1.0.7 | git submodule |
 | [M5IOE1](https://github.com/m5stack/M5IOE1) | 1.0.9 | git submodule |
+| [rabcl_esp32](https://github.com/rabbits-robotics/rabcl_esp32) | - | git submodule |
 | [espressif/i2c_bus](https://components.espressif.com/components/espressif/i2c_bus) | 固定していない（1.x） | ESP-IDF のコンポーネント管理がビルド時に取得する |
-| [espressif/esp_codec_dev](https://components.espressif.com/components/espressif/esp_codec_dev) | 1.5.10 以上の 1.x | ESP-IDF のコンポーネント管理がビルド時に取得する |
+| [espressif/esp_codec_dev](https://components.espressif.com/components/espressif/esp_codec_dev) | 1.5.10 以上の 1.x | ESP-IDF のコンポーネント管理がビルド時に取得する（`rabcl_esp32` が使う） |
 | [espressif/cmake_utilities](https://components.espressif.com/components/espressif/cmake_utilities) | 固定していない | ESP-IDF のコンポーネント管理がビルド時に取得する（`esp_lcd_st7102` が使う） |
 | esp_lcd_st7102 | 1.0.0 | `components/esp_lcd_st7102` に写しを置いている。Espressif 製（Apache-2.0）で、CoreP4X の出荷時ファームウェアに同梱されているもの。部品の登録所には無い |
 | [lvgl/lvgl](https://components.espressif.com/components/lvgl/lvgl) | 9.5.0 | ESP-IDF のコンポーネント管理がビルド時に取得する。画面の文字は、LVGL に入っているフォント（Montserrat の 10 / 12 / 14 / 16 / 20 / 26 px）を使う |
@@ -73,7 +74,7 @@ VS Code + PlatformIO IDE 拡張機能。platform とボードの定義は `platf
 - pioarduino は、依存として pioarduino 版の PlatformIO Core を入れ、公式の Core を置き換える。platform と Core の版は対で使う
 - framework は ESP-IDF
 - Windows では VS Code か PowerShell からビルドする。Git Bash（MSYS）からだと、ツールのインストーラが非対応として止まる
-- 初回のビルドは、`espressif/i2c_bus`、`espressif/esp_codec_dev`、`espressif/cmake_utilities`（`esp_lcd_st7102` が使う）、`lvgl/lvgl`、`espressif/esp_lvgl_port`、`espressif/esp_lcd_touch` を取得するのでネットワークが要る
+- 初回のビルドは、`espressif/i2c_bus`、`espressif/esp_codec_dev`（`rabcl_esp32` が使う）、`espressif/cmake_utilities`（`esp_lcd_st7102` が使う）、`lvgl/lvgl`、`espressif/esp_lvgl_port`、`espressif/esp_lcd_touch` を取得するのでネットワークが要る
 - チップの版は `sdkconfig.defaults` で v3.0 以上向けにしている。v3 未満のチップでは動かない（v3 未満と v3 以上のバイナリには互換が無い）
 - アプリのパーティションは 3 MB（`partitions.csv`。中は英数字だけにする。PlatformIO が PC の既定の文字コードで読むため）。`platformio.ini` の `board_build.partitions` と `sdkconfig.defaults` の両方で指定している。アプリの大きさの上限は `platformio.ini` の `board_upload.maximum_size` で、超えるとビルドがエラーで止まる
 - 起動のロゴは `assets/logo.png`（元の絵）を変換した `assets/logo_480x480.rgb565` で、ビルドでファームウェアに埋め込まれる。絵を差し替えたら、リポジトリの直下で [ffmpeg](https://ffmpeg.org/) で変換し直す。切り出す範囲（`crop`）は絵に合わせる。最後の `hflip,vflip` は、液晶の向きに合わせて 180° 回すためのもの
@@ -210,7 +211,7 @@ pio run -e bringup_test --target upload --upload-port <ポート>
 - 同じ音声が再生中か待っている間は、同じ音声の要求を捨てる。同じ出来事が続けて起きても、音声が積み上がらないようにするため
 - スピーカーのアンプは、鳴らす間だけ入れる。鳴らしていないときの雑音と消費電力を避けるため
 - スピーカーのアンプのピンは、出力への切り替えを最初の 1 回だけにして、I2C のやり取りを減らす。同じバスの IMU の読み出しを待たせないため。3.3V（L3B）のピンは、毎回、出力に切り替えて確かめる
-- 再生、コーデック、microSD、WAV、ブザー音のコードは、このファームウェアの電源の扱いと出来事の表を参照しない。共通ライブラリへ移せるようにするため
+- 再生、コーデック、microSD、WAV、ブザー音のコードは、共通ライブラリの rabcl_esp32 に置く。このリポジトリに置くのは、ピンと電源のつなぎ込みと、出来事と音の対応（`src/sound_table.hpp`）だけ。ほかの ESP32 のファームウェアからも、同じ形で使えるようにするため
 - 画面も、専用のタスク 1 つで初期化する。最初にバックライトを切り、ロゴを描いてから入れる。液晶の初期化には約 0.5 秒の待ちがあり、電源の初期化と制御を、そのために待たせないため。バックライトを先に切るのは、IO エキスパンダがマイコンのリセットをまたいで出力を保つので、初期化の途中の画面を見せないため。初期化が終わると、タスクは終わる
 - 液晶の初期化に失敗しても、再起動しない。画面のために、音と制御を巻き込まないため
 - ロゴは、液晶にそのまま送れる形に変換して、ファームウェアに埋め込む。microSD が無くても出すため。向きも変換のときに合わせ、実行時には回さない

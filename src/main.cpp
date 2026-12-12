@@ -10,13 +10,14 @@
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 
+#include <rabcl_esp32/sound_player.hpp>
+
 #include "board_power.hpp"
 #include "display.hpp"
 #include "display_table.hpp"
 #include "home_data.hpp"
 #include "settings.hpp"
 #include "settings_nvs.hpp"
-#include "sound_player.hpp"
 #include "sound_table.hpp"
 #include "ui.hpp"
 #include "ui_table.hpp"
@@ -43,7 +44,7 @@ extern "C" void app_main(void)
   if (!power.SetAudioPower(true)) {
     ESP_LOGW(TAG, "audio power was not turned on");
   }
-  static SoundPlayer sound(MakeSoundPlayerConfig(power));
+  static rabcl_esp32::SoundPlayer sound(MakeSoundPlayerConfig(power));
   const esp_err_t sound_err = sound.Start();
   if (sound_err != ESP_OK) {
     ESP_LOGW(TAG, "sound player did not start: %s", esp_err_to_name(sound_err));

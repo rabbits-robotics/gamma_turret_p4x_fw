@@ -7,9 +7,10 @@
 
 #include <cstdint>
 
+#include <rabcl_esp32/sound_player.hpp>
+
 #include "board.hpp"
 #include "board_power.hpp"
-#include "sound_player.hpp"
 
 enum class Sound : uint8_t
 {
@@ -61,16 +62,16 @@ inline const char * SoundPath(Sound sound)
   }
 }
 
-// 出来事の音声を 1 回鳴らす。戻り値は SoundPlayer::Play と同じ
-inline bool PlaySound(SoundPlayer & player, Sound sound)
+// 出来事の音声を 1 回鳴らす。戻り値は rabcl_esp32::SoundPlayer::Play と同じ
+inline bool PlaySound(rabcl_esp32::SoundPlayer & player, Sound sound)
 {
   return player.Play(SoundPath(sound));
 }
 
 // CoreP4X のピンと電源を、SoundPlayer の設定にまとめる。power は、SoundPlayer より長く生きていること
-inline SoundPlayerConfig MakeSoundPlayerConfig(BoardPower & power)
+inline rabcl_esp32::SoundPlayerConfig MakeSoundPlayerConfig(BoardPower & power)
 {
-  SoundPlayerConfig config;
+  rabcl_esp32::SoundPlayerConfig config;
   config.audio.i2c_bus = power.bus();
   config.audio.i2c_addr = board::CODEC_I2C_ADDR;
   config.audio.mclk = board::I2S_MCLK_PIN;

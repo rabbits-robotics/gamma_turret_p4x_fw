@@ -14,12 +14,13 @@
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 
+#include <rabcl_esp32/sound_player.hpp>
+
 #include "board.hpp"
 #include "board_power.hpp"
 #include "display.hpp"
 #include "home_data.hpp"
 #include "settings.hpp"
-#include "sound_player.hpp"
 #include "sound_table.hpp"
 #include "ui.hpp"
 
@@ -46,7 +47,7 @@ inline void LoadSettings(Settings & settings)
 // power、sound、display は、Ui より長く生きていること。
 // read_home は、ホームに出す値を埋める関数（制御を移すまでは、何もしない関数を渡す）
 inline UiConfig MakeUiConfig(
-  BoardPower & power, SoundPlayer & sound, Display & display, std::function<void(HomeData &)> read_home)
+  BoardPower & power, rabcl_esp32::SoundPlayer & sound, Display & display, std::function<void(HomeData &)> read_home)
 {
   UiConfig config;
   config.read_home = std::move(read_home);
@@ -74,7 +75,7 @@ inline UiConfig MakeUiConfig(
   config.read_info = [&sound](SetupInfo & info) {
       // 版は、ビルドのときにアプリに入る文字列（git のタグかコミット）。長ければ 16 文字で切る
       snprintf(info.version, sizeof(info.version), "%.16s", esp_app_get_description()->version);
-      const SoundStatus status = sound.status();
+      const rabcl_esp32::SoundStatus status = sound.status();
       // 音のクラスは「読めるようにできたか」しか返さないので、ERROR は使わない
       info.microsd = status.sd_mounted ? MicroSdState::OK : MicroSdState::NONE;
       info.sound_ok = status.codec_ok;

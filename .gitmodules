@@ -4,3 +4,6 @@
 [submodule "components/M5IOE1"]
 	path = components/M5IOE1
 	url = https://github.com/m5stack/M5IOE1.git
+[submodule "components/rabcl_esp32"]
+	path = components/rabcl_esp32
+	url = https://github.com/rabbits-robotics/rabcl_esp32.git

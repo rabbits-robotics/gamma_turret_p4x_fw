@@ -29,6 +29,8 @@
 #include <nvs_flash.h>
 #include <strings.h>
 
+#include <rabcl_esp32/sound_player.hpp>
+
 #include "board.hpp"
 #include "board_power.hpp"
 #include "bringup_imu.hpp"
@@ -38,13 +40,14 @@
 #include "home_data.hpp"
 #include "settings.hpp"
 #include "settings_nvs.hpp"
-#include "sound_player.hpp"
 #include "sound_table.hpp"
 #include "ui.hpp"
 #include "ui_table.hpp"
 
 namespace
 {
+
+using rabcl_esp32::SOUND_PATH_MAX;
 
 constexpr const char * NVS_NAMESPACE = "bringup";
 constexpr const char * NVS_KEY_SEQ = "seq";
@@ -71,7 +74,7 @@ struct BootRecord
 };
 
 BoardPower power;
-SoundPlayer * sound = nullptr;  // app_main で作る。作れなければ nullptr のまま
+rabcl_esp32::SoundPlayer * sound = nullptr;  // app_main で作る。作れなければ nullptr のまま
 Display * display = nullptr;    // app_main で作る。作れなければ nullptr のまま
 const uint8_t * boot_image = nullptr;  // 起動の絵。無ければ nullptr
 Settings settings(MakeNvsSettingsStore("ui"));  // 起動の記録とは別の名前空間に保存する
@@ -281,7 +284,7 @@ void PrintPower()
   }
 
   if (sound != nullptr) {
-    const SoundStatus status = sound->status();
+    const rabcl_esp32::SoundStatus status = sound->status();
     printf("sound: codec=%d sd=%d warning=%d from_file=%d played=%lu failed=%lu stack_free=%lu\n",
       status.codec_ok ? 1 : 0, status.sd_mounted ? 1 : 0, status.warning_on ? 1 : 0,
       status.warning_from_file ? 1 : 0, static_cast<unsigned long>(status.files_played),
@@ -714,7 +717,7 @@ extern "C" void app_main(void)
 
   // 音。コーデックの電源を入れて、再生のタスクを始める。初期化はタスクの中で進むので、ここでは待たない
   power.SetAudioPower(true);
-  static SoundPlayer player(MakeSoundPlayerConfig(power));
+  static rabcl_esp32::SoundPlayer player(MakeSoundPlayerConfig(power));
   if (player.Start() == ESP_OK) {
     sound = &player;
   }

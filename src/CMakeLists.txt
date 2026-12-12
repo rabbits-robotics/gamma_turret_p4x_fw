@@ -1,5 +1,6 @@
 idf_component_register(SRCS "main.cpp" "board_power.cpp" "bringup_test.cpp" "bringup_imu.cpp"
                             "audio_out.cpp" "beep.cpp" "display.cpp" "sd_card.cpp" "sound_player.cpp" "wav_file.cpp"
+                            "demo_home.cpp" "robot_view.cpp" "settings.cpp" "ui_flow.cpp"
                        INCLUDE_DIRS "."
                        EMBED_FILES "../assets/logo_480x480.rgb565"
                        REQUIRES esp_driver_gpio esp_driver_i2c esp_driver_i2s esp_driver_spi

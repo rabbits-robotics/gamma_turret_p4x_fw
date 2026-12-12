@@ -9,3 +9,6 @@ sdkconfig.*
 managed_components/
 dependencies.lock
 .superpowers/
+
+# ホストの単体テストのビルド
+build/

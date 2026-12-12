@@ -37,6 +37,7 @@
 #include "display_table.hpp"
 #include "home_data.hpp"
 #include "settings.hpp"
+#include "settings_nvs.hpp"
 #include "sound_player.hpp"
 #include "sound_table.hpp"
 #include "ui.hpp"
@@ -73,7 +74,7 @@ BoardPower power;
 SoundPlayer * sound = nullptr;  // app_main で作る。作れなければ nullptr のまま
 Display * display = nullptr;    // app_main で作る。作れなければ nullptr のまま
 const uint8_t * boot_image = nullptr;  // 起動の絵。無ければ nullptr
-Settings settings(SettingsStore{});  // 保存先は、まだ無い。既定の値で動く
+Settings settings(MakeNvsSettingsStore("ui"));  // 起動の記録とは別の名前空間に保存する
 Ui * ui = nullptr;              // u で作る。始めたあとは、画面を LVGL が描く
 std::atomic<int> ui_demo{0};    // 1 ならホームに試しの値を出す。0 なら何も入れない（データが来ていないときの見え方）
 
@@ -300,13 +301,22 @@ void PrintPower()
 
   if (ui != nullptr) {
     const UiStatus status = ui->status();
-    printf("ui: started=%d touch=%d failed=%d fps=%lu draw_ms=%lu render_ms=%lu stack_free=%lu\n",
-      status.started ? 1 : 0, status.touch ? 1 : 0, status.failed ? 1 : 0, static_cast<unsigned long>(status.fps),
+    printf("ui: started=%d touch=%d failed=%d screen=%d fps=%lu draw_ms=%lu render_ms=%lu stack_free=%lu\n",
+      status.started ? 1 : 0, status.touch ? 1 : 0, status.failed ? 1 : 0, static_cast<int>(status.screen),
+      static_cast<unsigned long>(status.fps),
       static_cast<unsigned long>(status.draw_ms_max), static_cast<unsigned long>(status.render_ms_max),
       static_cast<unsigned long>(status.stack_free_bytes));
   } else {
     printf("ui: not started\n");
   }
+
+  // 効いている設定の値（保存の鍵 = 小数の桁ぶん 10 倍した整数）。u の前は、既定の値
+  printf("settings:");
+  for (size_t i = 0; i < SETTING_COUNT; ++i) {
+    const SettingId id = static_cast<SettingId>(i);
+    printf(" %s=%ld", Settings::Item(id).key, static_cast<long>(settings.applied_raw(id)));
+  }
+  printf("\n");
 
   // 空きメモリ。min は、起動してからの最小
   printf("heap: internal=%lu (min %lu) spiram=%lu (min %lu)\n",
@@ -435,6 +445,8 @@ esp_err_t StartUi(bool demo)
           FillDemoHome(static_cast<uint32_t>(esp_timer_get_time() / 1000), data);
         }
       });
+  // 保存してある設定は、ここで読む（u を送るまでは、起動の流れを、操作画面を入れる前と同じにしておく）
+  LoadSettings(settings);
   ui = new (std::nothrow) Ui(config, settings);
   if (ui == nullptr) {
     return ESP_ERR_NO_MEM;

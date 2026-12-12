@@ -81,6 +81,10 @@ Point Project(float x, float y, float z);
 // out の中身は、毎回作り直す（vector は使い回すので、続けて呼んでも確保が増えない）
 void Build(const Input & in, Scene & out);
 
+// 首の角度が数でない（NaN、無限大）ときは、「首の角度なし」に直して返す。
+// 数でない値を覚えると、前の値との差が取れず、モデルを描き直せなくなる
+Input Sanitize(const Input & in);
+
 }  // namespace robot_view
 
 #endif  // GAMMA_TURRET_P4X_FW__ROBOT_VIEW_HPP_

@@ -410,3 +410,25 @@ TEST(RobotView, RebuildReusesScene)
   ExpectSamePolygons(once.polygons, twice.polygons);
   EXPECT_EQ(once.ground.size(), twice.ground.size());
 }
+
+TEST(RobotView, SanitizeKeepsAFiniteNeckAngle)
+{
+  const Input in = MakeInput(1.25f, PartState::WARN);
+  const Input out = robot_view::Sanitize(in);
+  EXPECT_TRUE(out.neck_valid);
+  EXPECT_FLOAT_EQ(out.neck_yaw_rad, 1.25f);
+  EXPECT_EQ(out.states[Part(Motor::YAW)], PartState::WARN);
+}
+
+TEST(RobotView, SanitizeDropsANeckAngleThatIsNotANumber)
+{
+  // 数でない角度が 1 回来ても、モデルが止まったままにならないように、「首の角度なし」として扱う
+  const float bad[] = {std::nanf(""), INFINITY, -INFINITY};
+  for (float value : bad) {
+    Input in = MakeInput(value, PartState::WARN);
+    const Input out = robot_view::Sanitize(in);
+    EXPECT_FALSE(out.neck_valid);
+    EXPECT_FLOAT_EQ(out.neck_yaw_rad, 0.0f);
+    EXPECT_EQ(out.states[Part(Motor::YAW)], PartState::WARN);
+  }
+}

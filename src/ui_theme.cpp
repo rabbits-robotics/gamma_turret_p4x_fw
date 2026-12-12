@@ -1,5 +1,7 @@
 #include "ui_theme.hpp"
 
+#include <cstring>
+
 namespace ui_theme
 {
 
@@ -8,6 +10,11 @@ namespace
 
 constexpr int32_t GRID_STEP = ui_colors::GRID_STEP_PX;
 constexpr int32_t TAG_CUT = 6;
+constexpr int32_t STRIPE_STEP = 14;        // 縞の間隔
+constexpr int32_t STRIPE_LINE_W = 5;
+constexpr lv_opa_t STRIPE_FILL_OPA = 40;
+constexpr lv_opa_t STRIPE_LINE_OPA = 150;
+constexpr int32_t STRIPE_TEXT_PAD = 10;
 constexpr int32_t BUTTON_CUT = 8;
 constexpr lv_opa_t BACKING_OPA = 217;      // 枠の地（背景の色）。後ろのモデルを少し透かす
 constexpr lv_opa_t TINT_OPA = 36;          // 点灯している札の、色の薄い重ね
@@ -112,6 +119,38 @@ void FillRect(lv_layer_t * layer, lv_draw_rect_dsc_t & dsc, int32_t x1, int32_t 
   }
   lv_area_t area = {x1, y1, x2, y2};
   lv_draw_rect(layer, &dsc, &area);
+}
+
+// 警告の色の斜めの縞。帯の高さぶん右へ傾けた線を、決まった間隔で引く
+void OnStripeDraw(lv_event_t * event)
+{
+  lv_obj_t * band = static_cast<lv_obj_t *>(lv_event_get_target(event));
+  lv_layer_t * layer = lv_event_get_layer(event);
+  lv_area_t area;
+  lv_obj_get_coords(band, &area);
+  lv_area_t saved_clip;
+  if (!NarrowClip(layer, area, saved_clip)) {
+    return;
+  }
+  lv_draw_rect_dsc_t rect;
+  lv_draw_rect_dsc_init(&rect);
+  rect.bg_color = Warn();
+  rect.bg_opa = STRIPE_FILL_OPA;
+  lv_draw_rect(layer, &rect, &area);
+  const int32_t height = area.y2 - area.y1 + 1;
+  lv_draw_line_dsc_t line;
+  lv_draw_line_dsc_init(&line);
+  line.color = Warn();
+  line.opa = STRIPE_LINE_OPA;
+  line.width = STRIPE_LINE_W;
+  for (int32_t x = area.x1 - height; x <= area.x2; x += STRIPE_STEP) {
+    line.p1.x = x;
+    line.p1.y = area.y2;
+    line.p2.x = x + height;
+    line.p2.y = area.y1;
+    lv_draw_line(layer, &line);
+  }
+  layer->_clip_area = saved_clip;
 }
 
 }  // namespace
@@ -267,6 +306,13 @@ void SetFrameLook(lv_obj_t * frame, const FrameLook & look)
   if (data == nullptr) {
     return;
   }
+  // 同じ見た目なら、描き直さない
+  const FrameLook & now = data->released;
+  if (lv_color_eq(now.line, look.line) && now.line_opa == look.line_opa && lv_color_eq(now.fill, look.fill) &&
+    now.fill_opa == look.fill_opa)
+  {
+    return;
+  }
   data->look = look;
   data->released = look;
   lv_obj_invalidate(frame);
@@ -306,7 +352,7 @@ void SetTag(lv_obj_t * tag, const char * text, TagLook look)
   lv_obj_t * label = lv_obj_get_child(tag, 0);
   if (label != nullptr) {
     lv_obj_set_style_text_color(label, color, 0);
-    lv_label_set_text(label, text);
+    SetLabelText(label, text);
   }
 }
 
@@ -325,6 +371,32 @@ lv_obj_t * CreateButton(
   lv_obj_t * label = CreateLabel(button, font, color, text);
   lv_obj_center(label);
   return button;
+}
+
+lv_obj_t * CreateStripeBand(
+  lv_obj_t * parent, int32_t x, int32_t y, int32_t w, int32_t h, const char * text, const lv_font_t * font)
+{
+  lv_obj_t * band = CreatePlain(parent, x, y, w, h);
+  lv_obj_add_event_cb(band, OnStripeDraw, LV_EVENT_DRAW_MAIN, nullptr);
+  // 文字は、縞に埋もれないように、地の色の札の上に置く
+  lv_obj_t * label = CreateLabel(band, font, Warn(), text);
+  lv_obj_set_style_bg_color(label, Background(), 0);
+  lv_obj_set_style_bg_opa(label, LV_OPA_COVER, 0);
+  lv_obj_set_style_pad_hor(label, STRIPE_TEXT_PAD, 0);
+  lv_obj_center(label);
+  return band;
+}
+
+void SetLabelText(lv_obj_t * label, const char * text)
+{
+  if (label == nullptr || text == nullptr) {
+    return;
+  }
+  const char * shown = lv_label_get_text(label);
+  if (shown != nullptr && strcmp(shown, text) == 0) {
+    return;
+  }
+  lv_label_set_text(label, text);
 }
 
 }  // namespace ui_theme

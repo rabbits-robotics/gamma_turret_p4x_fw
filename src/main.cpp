@@ -1,7 +1,7 @@
 // gamma_turret_p4x_fw: 通常のファームウェア
 //
-// いまは電源を初期化して、結果を 1 回ログに出し、起動の音声を鳴らして、液晶にロゴを出すだけ。
-// 制御は、ベース基板ができてから移す。
+// いまは電源を初期化して、結果を 1 回ログに出し、起動の音声を鳴らして、液晶にロゴと操作画面を出すだけ。
+// 制御は、ベース基板ができてから移す。それまで、ホームは「データが来ていない」見え方のまま。
 // 立ち上げ確認アプリ（bringup_test.cpp）のときは、この app_main を外す。
 
 #ifndef GAMMA_BRINGUP_TEST
@@ -13,8 +13,13 @@
 #include "board_power.hpp"
 #include "display.hpp"
 #include "display_table.hpp"
+#include "home_data.hpp"
+#include "settings.hpp"
+#include "settings_nvs.hpp"
 #include "sound_player.hpp"
 #include "sound_table.hpp"
+#include "ui.hpp"
+#include "ui_table.hpp"
 
 namespace
 {
@@ -50,6 +55,18 @@ extern "C" void app_main(void)
   const esp_err_t display_err = display.Start();
   if (display_err != ESP_OK) {
     ESP_LOGW(TAG, "display did not start: %s", esp_err_to_name(display_err));
+  }
+
+  // 保存してある設定（音量、明るさ、調整の値）を読む。制御が値を読み始める前に、ここで済ませる（画面の都合で遅らせない）
+  static Settings settings(MakeNvsSettingsStore("ui"));
+  LoadSettings(settings);
+
+  // 操作画面。ロゴのあとにホームを出すところまでを、タスクの中で進める。ここでは待たない。
+  // ホームに出す値は、制御を移すまで無い（何もしない関数を渡すと、「データが来ていない」見え方になる）
+  static Ui ui(MakeUiConfig(power, sound, display, [](HomeData &) {}), settings);
+  const esp_err_t ui_err = ui.Start();
+  if (ui_err != ESP_OK) {
+    ESP_LOGW(TAG, "ui did not start: %s", esp_err_to_name(ui_err));
   }
 
   while (true) {

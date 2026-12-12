@@ -200,8 +200,10 @@ lv_obj_t * CreateModel(
   return model;
 }
 
-void SetModel(lv_obj_t * model, const robot_view::Input & input)
+void SetModel(lv_obj_t * model, const robot_view::Input & raw_input)
 {
+  // 数でない角度は「首の角度なし」に直してから比べる（覚えた値が数でないと、描き直せなくなる）
+  const robot_view::Input input = robot_view::Sanitize(raw_input);
   ModelData * data = DataOf(model);
   if (data == nullptr || data->pixels == nullptr || !NeedsRebuild(*data, input)) {
     return;

@@ -58,13 +58,15 @@ struct UiStatus
   bool started;              // LVGL が始まって、ホームが出た
   bool touch;                // タッチが使える
   bool failed;               // 画面を始められなかった（ロゴのまま、または画面なし）
+  Screen screen;             // いま出ているページ
   uint32_t fps;              // 直近 1 秒に、画面を描いた回数
   uint32_t draw_ms_max;      // モデルの描画 1 回の時間の最大。読むと 0 に戻る
   uint32_t render_ms_max;    // 画面の描き直し 1 回の時間の最大。読むと 0 に戻る
   uint32_t stack_free_bytes; // LVGL のタスクのスタックの、最小の空き
 };
 
-// コンストラクタはハードを触らない。settings は、Ui より長く生きていること
+// コンストラクタはハードを触らない。settings は、Ui より長く生きていること。
+// settings は、Start の前に Load を済ませておく（Ui は読まない。制御が値を読む時点を、画面の都合で決めないため）
 class Ui
 {
 public:
@@ -84,7 +86,12 @@ private:
   void Run();
   void Build();
   void Periodic();
-  void OnMenu();
+  void Send(UiEvent event);
+  void Sync();
+  bool Save();
+  void RefreshMaint();
+  void OnStep(SettingId id, int direction);
+  void OnDefaults();
 
   UiConfig config_;
   Settings & settings_;
@@ -95,13 +102,17 @@ private:
 
   // ここから下は、LVGL のタスクだけが触る
   lv_obj_t * home_screen_ = nullptr;
+  lv_obj_t * maint_screen_ = nullptr;
+  Screen shown_ = Screen::BOOT;   // 画面に出してあるページ
   HomeData home_data_;
+  bool save_failed_ = false;      // 最後の保存に失敗した。次に保存できるまで、ホームのエラーの帯で知らせる
   uint32_t frames_ = 0;
   uint32_t fps_window_start_ms_ = 0;
   int64_t render_start_us_ = 0;
 
   std::atomic<bool> started_{false};
   std::atomic<bool> failed_{false};
+  std::atomic<Screen> screen_{Screen::BOOT};
   std::atomic<uint32_t> fps_{0};
   std::atomic<uint32_t> draw_ms_max_{0};
   std::atomic<uint32_t> render_ms_max_{0};

@@ -51,6 +51,7 @@ void UiFlow::Handle(UiEvent event, uint32_t now_ms)
       if (event == UiEvent::MENU) {
         menu_opened_ms_ = now_ms;
         screen_ = Screen::MENU_CONFIRM;
+        Play(UiSound::CURSOR);
       }
       break;
 
@@ -80,6 +81,7 @@ void UiFlow::Handle(UiEvent event, uint32_t now_ms)
         SelectTab(Screen::PC);
       } else if (event == UiEvent::HOME) {
         screen_ = Screen::HOME_CONFIRM;
+        Play(UiSound::CURSOR);
       } else if (event == UiEvent::VALUE_STEP) {
         Play(UiSound::CURSOR);
       }
@@ -88,14 +90,15 @@ void UiFlow::Handle(UiEvent event, uint32_t now_ms)
     case Screen::HOME_CONFIRM:
       if (event == UiEvent::YES) {
         screen_ = Screen::HOME;
-        if (hooks_.save) {
-          hooks_.save();
-        }
+        const bool saved = !hooks_.save || hooks_.save();
         // 保存に失敗しても、運転へ戻す（モータを止めたままにしない）
         if (hooks_.on_maintenance_exit) {
           hooks_.on_maintenance_exit();
         }
-        Play(UiSound::DECIDE);
+        // 保存できなかったときは、決定の音を鳴らさない（保存できたと思わせない）
+        if (saved) {
+          Play(UiSound::DECIDE);
+        }
       } else if (event == UiEvent::NO) {
         screen_ = tab_;
         Play(UiSound::CLOSE);

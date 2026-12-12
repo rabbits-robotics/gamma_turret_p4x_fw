@@ -30,7 +30,7 @@ constexpr uint32_t MENU_CONFIRM_TIMEOUT_MS = 5000;
 struct UiFlowHooks
 {
   std::function<void()> on_maintenance_enter;   // MENU の確認で YES
-  std::function<bool()> save;                   // HOME の確認で YES。設定を保存する
+  std::function<bool()> save;                   // HOME の確認で YES。設定を保存する。false なら、決定の音を鳴らさない
   std::function<void()> on_maintenance_exit;    // save のあとに呼ぶ。保存に失敗しても呼ぶ
   std::function<void(UiSound)> play_sound;
 };

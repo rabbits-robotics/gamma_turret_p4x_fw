@@ -52,8 +52,11 @@ class Settings
 public:
   explicit Settings(const SettingsStore & store);
 
-  // 保存先から読む。鍵が無い、範囲の外、刻みに乗らない、読めないは、既定の値にする
-  void Load();
+  // 保存先から読む。鍵が無い、範囲の外、刻みに乗らない、読めないは、既定の値にする。
+  // 戻り値は、入っていたのに使えなかった（範囲の外、刻みに乗らない）項目の数。rejected に、max 個まで入れる。
+  // 鍵が無い、読めないは、数えない（1 回も保存していなければ、鍵は無い）。
+  // 制御が値を読み始める前と、Ui::Start の前に、1 回呼ぶ
+  size_t Load(SettingId * rejected = nullptr, size_t max = 0);
 
   static const SettingItem & Item(SettingId id);
 
@@ -81,5 +84,16 @@ private:
   int32_t edit_[SETTING_COUNT];
   std::atomic<int32_t> applied_[SETTING_COUNT];
 };
+
+constexpr size_t SETTING_CHANGE_LINES = 4;                         // 並べる項目の上限
+constexpr size_t SETTING_CHANGE_ROWS = SETTING_CHANGE_LINES + 1;   // 越えたぶんを知らせる 1 行を足した数
+constexpr size_t SETTING_CHANGE_TEXT = 32;
+
+// 値に単位を付けて文字にする（"1450 us"、"3.0"）
+void FormatSettingValue(SettingId id, int32_t raw, char * buf, size_t size);
+
+// 画面の上の値が、効いている値と違う項目を、"LEG KP 3.0 -> 2.0" の形（効いている値 -> 画面の上の値）で並べる。
+// 項目は SETTING_CHANGE_LINES 個まで。越えたぶんは、最後の行を "+ 3 MORE" の形にする。戻り値は、行の数
+size_t FormatSettingChanges(const Settings & settings, char lines[][SETTING_CHANGE_TEXT]);
 
 #endif  // GAMMA_TURRET_P4X_FW__SETTINGS_HPP_

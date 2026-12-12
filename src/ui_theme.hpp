@@ -66,6 +66,13 @@ lv_obj_t * CreateButton(
   lv_obj_t * parent, int32_t x, int32_t y, int32_t w, int32_t h, const char * text, const lv_font_t * font,
   lv_color_t color);
 
+// 警告の色の斜めの縞の帯（整備の帯、確認の題）。真ん中に文字を置く。文字の部品は、帯の最初の子
+lv_obj_t * CreateStripeBand(
+  lv_obj_t * parent, int32_t x, int32_t y, int32_t w, int32_t h, const char * text, const lv_font_t * font);
+
+// 文字が同じなら、何もしない（同じ文字を入れ直して、描き直させない）
+void SetLabelText(lv_obj_t * label, const char * text);
+
 }  // namespace ui_theme
 
 #endif  // GAMMA_TURRET_P4X_FW__UI_THEME_HPP_

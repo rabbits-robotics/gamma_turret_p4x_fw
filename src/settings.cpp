@@ -49,16 +49,26 @@ Settings::Settings(const SettingsStore & store)
   }
 }
 
-void Settings::Load()
+size_t Settings::Load(SettingId * rejected, size_t max)
 {
+  size_t count = 0;
   for (size_t i = 0; i < SETTING_COUNT; ++i) {
     int32_t raw = 0;
-    if (!store_.read || !store_.read(ITEMS[i].key, raw) || !Valid(ITEMS[i], raw)) {
+    const bool found = store_.read && store_.read(ITEMS[i].key, raw);
+    if (found && !Valid(ITEMS[i], raw)) {
+      // 入っていた値が使えない（範囲の外、刻みに乗らない）。呼んだ側がログに出せるように、数えて返す
+      if (rejected != nullptr && count < max) {
+        rejected[count] = ITEMS[i].id;
+      }
+      ++count;
+    }
+    if (!found || !Valid(ITEMS[i], raw)) {
       raw = ITEMS[i].default_raw;
     }
     edit_[i] = raw;
     applied_[i].store(raw);
   }
+  return count;
 }
 
 const SettingItem & Settings::Item(SettingId id)
@@ -151,4 +161,35 @@ void Settings::Format(SettingId id, int32_t raw, char * buf, size_t size)
   const long whole = static_cast<long>(raw / scale);
   const long frac = static_cast<long>(raw % scale);
   snprintf(buf, size, "%ld.%0*ld", whole, static_cast<int>(item.decimals), frac);
+}
+
+void FormatSettingValue(SettingId id, int32_t raw, char * buf, size_t size)
+{
+  char value[16];
+  Settings::Format(id, raw, value, sizeof(value));
+  const char * unit = Settings::Item(id).unit;
+  if (unit != nullptr && unit[0] != '\0') {
+    snprintf(buf, size, "%s %s", value, unit);
+  } else {
+    snprintf(buf, size, "%s", value);
+  }
+}
+
+size_t FormatSettingChanges(const Settings & settings, char lines[][SETTING_CHANGE_TEXT])
+{
+  SettingId changed[SETTING_COUNT];
+  const size_t total = settings.Changed(changed, SETTING_COUNT);
+  const size_t shown = total < SETTING_CHANGE_LINES ? total : SETTING_CHANGE_LINES;
+  for (size_t i = 0; i < shown; ++i) {
+    char before[16];
+    char after[16];
+    Settings::Format(changed[i], settings.applied_raw(changed[i]), before, sizeof(before));
+    Settings::Format(changed[i], settings.edit_raw(changed[i]), after, sizeof(after));
+    snprintf(lines[i], SETTING_CHANGE_TEXT, "%s %s -> %s", Settings::Item(changed[i]).name, before, after);
+  }
+  if (total <= SETTING_CHANGE_LINES) {
+    return shown;
+  }
+  snprintf(lines[shown], SETTING_CHANGE_TEXT, "+ %u MORE", static_cast<unsigned>(total - SETTING_CHANGE_LINES));
+  return shown + 1;
 }

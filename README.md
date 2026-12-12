@@ -1,7 +1,7 @@
 # gamma_turret_p4x_fw
 
 gamma_turret_p4x 基板（M5Stack CoreP4X / ESP32-P4 を載せるベース基板）のファームウェア。
-いま入っているのは、CoreP4X の電源の初期化、スピーカーでの音の再生、液晶への起動のロゴの表示、CoreP4X を単体で確かめる立ち上げ確認アプリ。モータの制御はまだ入っていない。
+いま入っているのは、CoreP4X の電源の初期化、スピーカーでの音の再生、液晶への起動のロゴの表示、液晶とタッチの操作画面、CoreP4X を単体で確かめる立ち上げ確認アプリ。モータの制御はまだ入っていない。
 
 ## システム構成
 
@@ -10,7 +10,7 @@ gamma_turret_p4x 基板（M5Stack CoreP4X / ESP32-P4 を載せるベース基板
   │ USB（USB-Serial-JTAG、コンソール）
   ▼
 [ CoreP4X（ESP32-P4） ]
-  ├── I2C → 電源 IC（M5PM1）、IO エキスパンダ（M5IOE1）、IMU（LSM6DS3TR-C）、音のコーデック（ES8311）
+  ├── I2C → 電源 IC（M5PM1）、IO エキスパンダ（M5IOE1）、IMU（LSM6DS3TR-C）、音のコーデック（ES8311）、タッチ（CST3xx）
   ├── I2S → 音のコーデック（ES8311） → アンプ → スピーカー
   ├── SPI → microSD（音のファイル）
   ├── MIPI DSI → 液晶（ST7102、480 × 480）
@@ -22,11 +22,12 @@ gamma_turret_p4x 基板（M5Stack CoreP4X / ESP32-P4 を載せるベース基板
 | 対象 | ペリフェラル | 内容 |
 |---|---|---|
 | 電源 IC | I2C0、100 kHz | M5PM1。入力電圧の読み出し、電源ボタンの設定 |
-| IO エキスパンダ | I2C0、400 kHz | M5IOE1。周辺回路の 3.3V（L3B）、音のコーデックの電源、スピーカーのアンプ、液晶の電源とリセットの入り切り、液晶のバックライトの明るさ（PWM）と、microSD の検出。M5-Bus の 3.3V は L3B を通る |
+| IO エキスパンダ | I2C0、400 kHz | M5IOE1。周辺回路の 3.3V（L3B）、音のコーデックの電源、スピーカーのアンプ、液晶の電源とリセットの入り切り、タッチのリセット、液晶のバックライトの明るさ（PWM）と、microSD の検出。M5-Bus の 3.3V は L3B を通る |
 | IMU | I2C0、400 kHz | LSM6DS3TR-C。立ち上げ確認アプリが 1 kHz で読む |
 | 音のコーデック | I2C0、100 kHz / I2S0 | ES8311。設定と音量は I2C、音は I2S（48 kHz、16 ビット、モノラル）で送る |
 | microSD | SPI3、20 MHz まで | FAT32。音のファイル（WAV）を読む |
 | 液晶 | MIPI DSI（2 レーン、700 Mbps） | 480 × 480、RGB565。パネルの IC は ST7102。画面のバッファは PSRAM に置く |
+| タッチ | I2C0、400 kHz / GPIO 1 | CST3xx（アドレス 0x58）。GPIO 1 は割り込み（LOW で有効）。操作画面が読む |
 | PC | USB-Serial-JTAG | コンソール。側面の USB-C |
 | G39 | GPIO | M5-Bus の 21 番。立ち上げ確認アプリが、起動の目印として High にする |
 
@@ -55,6 +56,10 @@ gamma_turret_p4x 基板（M5Stack CoreP4X / ESP32-P4 を載せるベース基板
 | [espressif/esp_codec_dev](https://components.espressif.com/components/espressif/esp_codec_dev) | 1.5.10 以上の 1.x | ESP-IDF のコンポーネント管理がビルド時に取得する |
 | [espressif/cmake_utilities](https://components.espressif.com/components/espressif/cmake_utilities) | 固定していない | ESP-IDF のコンポーネント管理がビルド時に取得する（`esp_lcd_st7102` が使う） |
 | esp_lcd_st7102 | 1.0.0 | `components/esp_lcd_st7102` に写しを置いている。Espressif 製（Apache-2.0）で、CoreP4X の出荷時ファームウェアに同梱されているもの。部品の登録所には無い |
+| [lvgl/lvgl](https://components.espressif.com/components/lvgl/lvgl) | 9.5.0 | ESP-IDF のコンポーネント管理がビルド時に取得する。画面の文字は、LVGL に入っているフォント（Montserrat の 10 / 12 / 14 / 16 / 20 / 26 px）を使う |
+| [espressif/esp_lvgl_port](https://components.espressif.com/components/espressif/esp_lvgl_port) | 2.7.2 以上の 2.x | ESP-IDF のコンポーネント管理がビルド時に取得する |
+| [espressif/esp_lcd_touch](https://components.espressif.com/components/espressif/esp_lcd_touch) | 1.1.0 以上の 1.x | ESP-IDF のコンポーネント管理がビルド時に取得する |
+| esp_lcd_touch_cst3xx | 版の表記なし | `components/esp_lcd_touch_cst3xx` に写しを置いている。CoreP4X の出荷時ファームウェアに同梱されているもの（Apache-2.0）。タッチの IC のファームウェアを書き換える部分（`cst3530_update/`）は写していない。部品の登録所には無い |
 
 ```bash
 git submodule update --init
@@ -68,13 +73,27 @@ VS Code + PlatformIO IDE 拡張機能。platform とボードの定義は `platf
 - pioarduino は、依存として pioarduino 版の PlatformIO Core を入れ、公式の Core を置き換える。platform と Core の版は対で使う
 - framework は ESP-IDF
 - Windows では VS Code か PowerShell からビルドする。Git Bash（MSYS）からだと、ツールのインストーラが非対応として止まる
-- 初回のビルドは、`espressif/i2c_bus`、`espressif/esp_codec_dev`、`espressif/cmake_utilities`（`esp_lcd_st7102` が使う）を取得するのでネットワークが要る
+- 初回のビルドは、`espressif/i2c_bus`、`espressif/esp_codec_dev`、`espressif/cmake_utilities`（`esp_lcd_st7102` が使う）、`lvgl/lvgl`、`espressif/esp_lvgl_port`、`espressif/esp_lcd_touch` を取得するのでネットワークが要る
 - チップの版は `sdkconfig.defaults` で v3.0 以上向けにしている。v3 未満のチップでは動かない（v3 未満と v3 以上のバイナリには互換が無い）
 - アプリのパーティションは 3 MB（`partitions.csv`。中は英数字だけにする。PlatformIO が PC の既定の文字コードで読むため）。`platformio.ini` の `board_build.partitions` と `sdkconfig.defaults` の両方で指定している。アプリの大きさの上限は `platformio.ini` の `board_upload.maximum_size` で、超えるとビルドがエラーで止まる
 - 起動のロゴは `assets/logo.png`（元の絵）を変換した `assets/logo_480x480.rgb565` で、ビルドでファームウェアに埋め込まれる。絵を差し替えたら、リポジトリの直下で [ffmpeg](https://ffmpeg.org/) で変換し直す。切り出す範囲（`crop`）は絵に合わせる。最後の `hflip,vflip` は、液晶の向きに合わせて 180° 回すためのもの
 
 ```bash
 ffmpeg -f lavfi -i "color=c=black:s=480x480" -i assets/logo.png -filter_complex "[1:v]crop=561:653:120:34,scale=-2:420:flags=lanczos[i];[0:v][i]overlay=x=(W-w)/2:y=(H-h)/2:format=auto,hflip,vflip" -frames:v 1 -f rawvideo -pix_fmt rgb565le assets/logo_480x480.rgb565
+```
+
+- 操作画面のホームの左上に出すロゴは、同じ絵を変換した `assets/logo_58x58.argb8888`（58 × 58、透明度つき）で、これもファームウェアに埋め込まれる。こちらは回さない（画面は LVGL が回す）
+
+```bash
+ffmpeg -i assets/logo.png -vf "scale=58:58:flags=lanczos" -frames:v 1 -f rawvideo -pix_fmt bgra assets/logo_58x58.argb8888
+```
+
+- 単体テスト（gtest）は `test/` にある。マイコンに依らない部分（設定の値、ページの移り変わり、モデルの形と描画、見本の値）を、PC の上で確かめる。cmake と C++ のコンパイラが要る（cmake と ninja は、PlatformIO が入れたものを使える）。初回は googletest を取得するのでネットワークが要る
+
+```bash
+cmake -S test -B build
+cmake --build build
+ctest --test-dir build --output-on-failure
 ```
 
 ## ビルド・書き込み
@@ -102,7 +121,7 @@ pio run -e bringup_test --target upload --upload-port <ポート>
 | `b` | 起動の記録を、新しい順に出す |
 | `B` | 起動の記録と通し番号を消す |
 | `s` | I2C のアドレス 0x08〜0x77 を走査して、応答したアドレスを出す |
-| `p` | 電源の状態を出す。電源 IC の入力電圧、5V の入出力の電圧、バッテリー電圧、電源の種類、電源の設定。IO エキスパンダの方向、出力、入力、駆動の種類（1 がオープンドレイン）のレジスタ、microSD の検出（`microSD detect`、1 ならカードが入っている）。チップの版。音の状態。画面の状態 |
+| `p` | 電源の状態を出す。電源 IC の入力電圧、5V の入出力の電圧、バッテリー電圧、電源の種類、電源の設定。IO エキスパンダの方向、出力、入力、駆動の種類（1 がオープンドレイン）のレジスタ、microSD の検出（`microSD detect`、1 ならカードが入っている）。チップの版。音の状態。画面の状態。操作画面の状態。設定の値。空きメモリ |
 | `l <0\|1>` | L3B（M5-Bus の 3.3V）を切る / 入れる |
 | `g <0\|1>` | G39 を Low / High にする |
 | `d <0\|1>` | 電源ボタンの 2 回押しでの電源断を、有効 / 無効にする |
@@ -115,7 +134,8 @@ pio run -e bringup_test --target upload --upload-port <ポート>
 | `n` | microSD の `sound/voice/` と `sound/se/` の WAV を、押すたびに 1 つずつ鳴らす。順番は、フォルダの名前を含めた名前の順（`se/` が先）。64 個まで |
 | `v <0-100>` | 音量を変える。保存はしない |
 | `k <0-100>` | 液晶のバックライトの明るさを変える。保存はしない |
-| `t <0-3>` | 液晶に確認用の絵を出す。0 起動のロゴ、1 色の帯（赤、緑、青、白、黒）と白い四角の目印、2 白、3 黒 |
+| `t <0-3>` | 液晶に確認用の絵を出す。0 起動のロゴ、1 色の帯（赤、緑、青、白、黒）と白い四角の目印、2 白、3 黒。`u` のあとは使えない |
+| `u <1-2>` | 操作画面を始める。1 はホームを「データが来ていない」見え方で出す。2 は、ホームに見本の値を動かして出す。始めたあとは、1 と 2 で値の出し方だけを切り替える |
 | `h` | コマンドの一覧 |
 
 - `b` の行は `B,` で始まる。項目の並びは、最初に出る見出しの行のとおり。時刻の単位は µs。`ioe1_err` と `pm1_err` の `-100` は、手前の段が失敗して初期化を呼ばなかったことを表す。`ioe1_attempts` は、IO エキスパンダの初期化を呼んだ回数。`power_config` の bit3 は 5V の昇圧出力、`wake_source` は電源 IC が起きた理由（bit1 入力の挿入、bit2 電源ボタン、bit6 5V の入出力の挿入）
@@ -126,6 +146,10 @@ pio run -e bringup_test --target upload --upload-port <ポート>
 - `p` の画面の状態は `display:` で始まる。`ok` は液晶の初期化の手順が最後まで通ったか（液晶からの応答は確かめていないので、絵が出ているかは目で見る）、`failed` は初期化に失敗したか、`shown_ms` はロゴを出してバックライトを入れた時刻 [ms]（まだなら -1）、`stack_free` は初期化のタスクのスタックの最小の空き [バイト]（初期化が終わるまでは 0）
 - `t 1` の色の帯と目印は、画面のバッファの並びのまま出す。液晶は、バッファを 180° 回した向きに付いているので、目印は右下、帯は右から 赤、緑、青、白、黒 に見える
 - `k` と `t` は、液晶の初期化が終わる前と、失敗したあとは、エラーの名前（`ESP_ERR_INVALID_STATE` など）を出す
+- `p` の操作画面の状態は `ui:` で始まる（`u` の前は `ui: not started`）。`started` はホームが出たか、`touch` はタッチを初期化できたか、`failed` は画面を始められなかったか、`screen` は出ているページ（0 起動中、1 ホーム、2 MENU の確認、3 SETUP、4 TUNE、5 PC、6 HOME の確認）、`fps` は直近 1 秒に画面を描き直した回数、`draw_ms` はモデルの描き直し 1 回の時間の最大 [ms]、`render_ms` は画面の描き直し 1 回の時間の最大 [ms]（どちらも、前に `p` を打ってからの最大）、`stack_free` は LVGL のタスクのスタックの最小の空き [バイト]
+- `p` の設定の値は `settings:` で始まる。いま効いている値を、保存の名前と、保存するときの整数（小数の桁ぶん 10 倍した値。3.0 は 30、0.15 は 15）で出す。保存してある値を読むのは `u` のときなので、`u` の前は既定の値が出る
+- `p` の空きメモリは `heap:` で始まる。`internal` は内蔵の RAM、`spiram` は PSRAM の空き [バイト]。`min` は、起動してからの最小
+- 立ち上げ確認アプリは、操作画面を自分からは始めない（`u` で始める）。操作画面を入れる前と後を、同じアプリで比べるため
 - 立ち上げ確認アプリは、起動したときには音を鳴らさない。`a` や `n` で、同じ音声が再生中か待っている、または待ちがいっぱいのときは、`busy or duplicated` と出す
 
 ## 運用上の注意
@@ -140,6 +164,19 @@ pio run -e bringup_test --target upload --upload-port <ポート>
 - microSD が無い、ファイルが無いときも、止まらずに動く。音声は鳴らず、警告音はブザー音になる
 - 起動のロゴは、ファームウェアに入っている。microSD が無くても出る
 - 液晶の初期化に失敗したとき（PSRAM が使えないときなど）は、液晶の電源を切って、ほかの動きを続ける。ログに `display: init failed` と出る。電源を切れなかったときは `could not power the LCD off` と出る
+- 通常のファームウェアは、起動のロゴを 1.5 秒以上出したあと、操作画面のホームを出す。触らなくても出る。画面の文字は英語（日本語のフォントを入れていない）
+- 操作画面には、ホーム（運転）と整備の 2 つの状態がある。整備の間は、モータを止める。モータの制御がまだ入っていないので、いまは出入りをログに出すだけ（`ui: maintenance enter` / `ui: maintenance exit`）
+  - ホームは、機体のモデル、姿勢、モータの状態を出す。モータの制御が入るまでは、値が来ないので、「データが来ていない」見え方（暗い色、値は `--`、姿勢は `NO DATA`）のまま
+  - 整備に入るには、ホームの右下の `MENU` を押し、確認（`MOTORS WILL BE TURNED OFF.`）で `YES` を押す。`NO` を押すか、`YES` も `NO` も押さずに 5 秒たつと、ホームに戻る
+  - 整備には 3 つのページがあり、上のタブで切り替える。`SETUP` は、音量、明るさと、ファームウェアの版、microSD（カードを読めるか）、`SPEAKER`（音のコーデックを初期化できたか。音のファイルがあるかは見ない）。`TUNE` は、調整の値（項目、既定、範囲、刻みは `src/settings.cpp` が正。制御が入るまでは、どこにも効かない）。`PC` は、PC が持つ値のためのページで、いまは `NO PC LINK` と出るだけ
+  - `−` / `+` は、押し続けると繰り返す。`TUNE` の `DEFAULTS` は、調整の値を画面の上で全部、既定に戻す
+  - ホームに戻るには、右下の `HOME` を押し、確認（`MOTORS WILL BE TURNED ON.`）で `YES` を押す。変えた値があれば、確認に並ぶ。`NO` は整備に残る。整備から、自動ではホームに戻らない
+- 音量と明るさは、押したその場で効く。調整の値は、`HOME` の確認の `YES` で効く。どれも、本体のフラッシュ（NVS）に保存されるのは、`HOME` の確認の `YES` のときだけ。`NO` を押したときと、整備の途中で電源が切れたときは、次の起動は変える前の値になる
+- 保存した値が読めない、範囲の外、刻みに乗らないときは、その項目だけ既定の値で動く。範囲の外と、刻みに乗らない値は、ログに出す（`stored value of <名前> is out of range or off the step`）
+- 保存に失敗したときは、ホームには戻るが、決定の効果音が鳴らず、ホームの下の帯に `SETTINGS NOT SAVED` と出る（モータのエラーが出ているときは、そちらが先）。ログには `settings were not saved` と出る。書けなかった値は、効かずに画面の上に残り、次の `HOME` の確認の `YES` でもう一度書く
+- 通常のファームウェアは、保存してある値を、起動してすぐ（操作画面を始める前）に読む。ログに `ui: settings loaded (vol=… bl=…)` と出る
+- 整備のページを描き直している間（リストをなぞる、`−` / `+` を押し続ける）は、IMU の 1 kHz の読み出しが周期を飛ばすことがある（立ち上げ確認アプリの `i` で、20 秒に 160〜380 回）。ホームでは飛ばない。原因は分かっていない
+- タッチの初期化に失敗したときは、タッチなしで続ける（ログに `touch init failed` と出る）。ホームは出るが、`MENU` は押せない。LVGL を始められなかったときは、ロゴのまま、ほかの動きを続ける
 
 | 出来事 | ファイル | 鳴るとき |
 |---|---|---|
@@ -148,10 +185,10 @@ pio run -e bringup_test --target upload --upload-port <ポート>
 | 射出モードを抜けた | `voice/system_scan_mode.wav` | まだつないでいない |
 | 無限回転を始めた | `voice/evade.wav` | まだつないでいない |
 | モータの温度が上限に近い | `voice/limit_near.wav` | まだつないでいない |
-| 設定の画面に入った | `se/se_menu_open.wav` | まだつないでいない |
-| 設定の画面を出た | `se/se_back.wav` | まだつないでいない |
-| 設定の画面で項目を選んだ | `se/se_cursor.wav` | まだつないでいない |
-| 設定の画面で値を決めた | `se/se_decide.wav` | まだつないでいない |
+| 設定の画面に入った | `se/se_menu_open.wav` | 操作画面で、`MENU` の確認の `YES` を押したとき |
+| 設定の画面を出た | `se/se_back.wav` | 操作画面で、確認の `NO` を押したとき |
+| 設定の画面で項目を選んだ | `se/se_cursor.wav` | 操作画面で、`MENU` と `HOME` を押したとき、タブを切り替えたとき、`−` / `+` と `DEFAULTS` を押したとき。値が範囲の端で変わらないときは鳴らない |
+| 設定の画面で値を決めた | `se/se_decide.wav` | 操作画面で、`HOME` の確認の `YES` を押したとき。保存に失敗したときは鳴らない |
 | 警告 | `se/se_warning.wav` | まだつないでいない。入っている間、繰り返す。0.1 秒より短いファイルは使わず、ブザー音にする |
 
 対応は `src/sound_table.hpp` が正。
@@ -178,9 +215,19 @@ pio run -e bringup_test --target upload --upload-port <ポート>
 - 液晶の初期化に失敗しても、再起動しない。画面のために、音と制御を巻き込まないため
 - ロゴは、液晶にそのまま送れる形に変換して、ファームウェアに埋め込む。microSD が無くても出すため。向きも変換のときに合わせ、実行時には回さない
 - PSRAM は、起動時（アプリが動き出す前）に初期化する。液晶のドライバが画面のバッファを PSRAM に置くため。PSRAM は、PSRAM を指定した確保だけに使い、ふつうの `malloc` と FAT のバッファは内蔵の RAM のままにする
-- リセットから 3.3V（L3B）を入れるまでは、約 0.39 秒。このうち、PSRAM の初期化（タイミングの調整）が約 0.16 秒、ブートローダがアプリ（ロゴを含めて約 1 MB）を読んで検証する時間が約 0.15 秒。PSRAM の速さを 20 MHz に落とすと調整は要らなくなるが、液晶の読み出しが間に合わない
+- リセットから 3.3V（L3B）を入れるまでは、約 0.46 秒。このうち、PSRAM の初期化（タイミングの調整）が約 0.16 秒、ブートローダがアプリ（ロゴと操作画面を含めて約 1.55 MB。上限は 3.14 MB）を読んで検証する時間が約 0.22 秒。操作画面を入れる前は約 0.39 秒で、延びたのは、アプリが大きくなって検証が長くなったぶん。ホームが出るのは、リセットから約 3.0 秒（ロゴを 1.5 秒出すぶんを含む）。PSRAM の速さを 20 MHz に落とすと調整は要らなくなるが、液晶の読み出しが間に合わない
 - 液晶のリセットの線は、オープンドレインで駆動する。IO エキスパンダのライブラリは、ピンを `OUTPUT` にするたびにプッシュプルへ戻すので、出力への切り替えで `OUTPUT_OPEN_DRAIN` を指定する
 - 画面のコード（`src/display.hpp/.cpp`）は、このファームウェアの電源の扱いとピンの表を参照しない。共通ライブラリへ移せるようにするため
+- 操作画面は、ホーム以外ではモータを止める。値を変えている間に機体が動かないようにし、調整の値が切り替わるのを、モータが止まっている間だけにするため
+- ホームを出るときと戻るときの両方で、確認を出す。出るとモータが止まり、戻るとモータが動き出すので、どちらも 1 回の接触では起きないようにするため。出るときの確認は 5 秒で閉じる（誤って触れたときに、確認がホームを隠したままにならないようにする）。戻るときの確認は閉じない（整備に残っていれば、モータは止まったまま）
+- 通常のファームウェアのホームには、見本の値を出さない。機体に載った画面に、本物でない温度や状態が出ないようにするため。見本の値は、立ち上げ確認アプリの `u 2` だけで出す
+- 操作画面の部品（文字、ボタン、スクロール、タッチ）は LVGL で作り、ホームのモデルだけは、自前の描画で絵のバッファ（PSRAM）に描いて、LVGL には絵として渡す。モデルを LVGL の三角形と線で描くと、1 秒に 5 回しか描き直せなかったため（自前の描画で 1 秒に 10 回）
+- LVGL のタスクの優先度は、低い値（1）にする。画面の描き直しには 1 回 約 50 ms かかり、制御と音を、そのために待たせないため
+- 操作画面も、タッチや LVGL の初期化に失敗しても、再起動しない。タッチが無ければタッチなしで続け、LVGL が始まらなければロゴのまま続ける
+- 保存してある設定は、`app_main` の中で、操作画面を始める前に読む。制御が値を読み始める時点を、画面の都合で遅らせないため（読むのにかかるのは約 10 ms）
+- 設定の保存は、`HOME` の確認の `YES` のときだけ、変わった値だけを書く。フラッシュへの書き込みを減らすため。値は、小数の桁ぶん 10 倍した整数で保存する。小数の誤差を持ち込まず、刻みを変えても保存した値の意味が変わらないようにするため
+- 最適化は、速さを優先する設定（`-O2`）にしている。CoreP4X の出荷時ファームウェアと同じ設定
+- 操作画面のコード（`src/ui*.hpp/.cpp`、`src/touch.hpp/.cpp`、`src/settings.hpp/.cpp`、`src/robot_*.hpp/.cpp`）は、電源、音、ピンの表を参照しない。それらを操作画面につなぐのは、`src/ui_table.hpp` だけ。制御とは、関数の口（`UiConfig`）とホームに出す値（`HomeData`）でつなぐ
 
 ## ライセンス
 

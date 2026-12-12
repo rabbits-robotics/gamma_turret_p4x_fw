@@ -81,10 +81,11 @@ TEST(UiFlow, MenuNo)
   flow.Handle(UiEvent::MENU, 1000);
   EXPECT_EQ(flow.screen(), Screen::MENU_CONFIRM);
   EXPECT_FALSE(flow.maintenance());
-  EXPECT_TRUE(recorder.calls.empty());
+  // MENU を押したときに、確認が開く音が鳴る
+  EXPECT_EQ(recorder.calls, (Calls{"sound CURSOR"}));
   flow.Handle(UiEvent::NO, 1500);
   EXPECT_EQ(flow.screen(), Screen::HOME);
-  EXPECT_EQ(recorder.calls, (Calls{"sound CLOSE"}));
+  EXPECT_EQ(recorder.calls, (Calls{"sound CURSOR", "sound CLOSE"}));
 }
 
 TEST(UiFlow, MenuTimeout)
@@ -97,7 +98,8 @@ TEST(UiFlow, MenuTimeout)
   EXPECT_EQ(flow.screen(), Screen::MENU_CONFIRM);
   flow.Tick(6000);
   EXPECT_EQ(flow.screen(), Screen::HOME);
-  EXPECT_TRUE(recorder.calls.empty());
+  // 時間で閉じるときは、音を鳴らさない（鳴ったのは、開いたときの 1 回だけ）
+  EXPECT_EQ(recorder.calls, (Calls{"sound CURSOR"}));
 
   // もう一度開くと、そこから 5 秒
   flow.Handle(UiEvent::MENU, 8000);
@@ -130,7 +132,7 @@ TEST(UiFlow, MenuYes)
   EXPECT_EQ(flow.screen(), Screen::SETUP);
   EXPECT_EQ(flow.tab(), Screen::SETUP);
   EXPECT_TRUE(flow.maintenance());
-  EXPECT_EQ(recorder.calls, (Calls{"enter", "sound OPEN"}));
+  EXPECT_EQ(recorder.calls, (Calls{"sound CURSOR", "enter", "sound OPEN"}));
   // 整備に入ったら、時間では戻らない
   flow.Tick(100000);
   EXPECT_EQ(flow.screen(), Screen::SETUP);
@@ -146,7 +148,7 @@ TEST(UiFlow, DoubleYes)
   flow.Handle(UiEvent::YES, 1201);
   flow.Handle(UiEvent::NO, 1202);
   EXPECT_EQ(flow.screen(), Screen::SETUP);
-  EXPECT_EQ(recorder.calls, (Calls{"enter", "sound OPEN"}));
+  EXPECT_EQ(recorder.calls, (Calls{"sound CURSOR", "enter", "sound OPEN"}));
 }
 
 TEST(UiFlow, Tabs)
@@ -183,7 +185,8 @@ TEST(UiFlow, TabsIgnoredOutsideMaintenance)
   flow.Handle(UiEvent::TAB_TUNE, 30);
   flow.Handle(UiEvent::TAB_PC, 40);
   EXPECT_EQ(flow.screen(), Screen::MENU_CONFIRM);
-  EXPECT_TRUE(recorder.calls.empty());
+  // 鳴るのは、MENU を押したときの 1 回だけ。タブでは鳴らない
+  EXPECT_EQ(recorder.calls, (Calls{"sound CURSOR"}));
 }
 
 TEST(UiFlow, ValueStepSound)
@@ -215,12 +218,13 @@ TEST(UiFlow, HomeNo)
   EXPECT_EQ(flow.screen(), Screen::HOME_CONFIRM);
   EXPECT_EQ(flow.tab(), Screen::TUNE);
   EXPECT_TRUE(flow.maintenance());
-  EXPECT_TRUE(recorder.calls.empty());
+  // HOME を押したときに、確認が開く音が鳴る
+  EXPECT_EQ(recorder.calls, (Calls{"sound CURSOR"}));
 
   flow.Handle(UiEvent::NO, 500);
   EXPECT_EQ(flow.screen(), Screen::TUNE);
   EXPECT_TRUE(flow.maintenance());
-  EXPECT_EQ(recorder.calls, (Calls{"sound CLOSE"}));
+  EXPECT_EQ(recorder.calls, (Calls{"sound CURSOR", "sound CLOSE"}));
 }
 
 TEST(UiFlow, HomeConfirmNoTimeout)
@@ -233,7 +237,7 @@ TEST(UiFlow, HomeConfirmNoTimeout)
     flow.Tick(t);
   }
   EXPECT_EQ(flow.screen(), Screen::HOME_CONFIRM);
-  EXPECT_TRUE(recorder.calls.empty());
+  EXPECT_EQ(recorder.calls, (Calls{"sound CURSOR"}));
 }
 
 TEST(UiFlow, HomeYes)
@@ -247,17 +251,17 @@ TEST(UiFlow, HomeYes)
   flow.Handle(UiEvent::YES, 500);
   EXPECT_EQ(flow.screen(), Screen::HOME);
   EXPECT_FALSE(flow.maintenance());
-  EXPECT_EQ(recorder.calls, (Calls{"save", "exit", "sound DECIDE"}));
+  EXPECT_EQ(recorder.calls, (Calls{"sound CURSOR", "save", "exit", "sound DECIDE"}));
 
   // 続けて YES が来ても、もう呼ばない
   flow.Handle(UiEvent::YES, 501);
-  EXPECT_EQ(recorder.calls.size(), 3u);
+  EXPECT_EQ(recorder.calls.size(), 4u);
   EXPECT_EQ(flow.screen(), Screen::HOME);
 }
 
 TEST(UiFlow, HomeYesSaveFails)
 {
-  // 保存に失敗しても、モータを止めたままにしない
+  // 保存に失敗しても、モータを止めたままにしない。決定の音は鳴らさない（保存できたと思わせない）
   Recorder recorder;
   recorder.save_ok = false;
   UiFlow flow(recorder.Make());
@@ -265,7 +269,7 @@ TEST(UiFlow, HomeYesSaveFails)
   flow.Handle(UiEvent::HOME, 400);
   flow.Handle(UiEvent::YES, 500);
   EXPECT_EQ(flow.screen(), Screen::HOME);
-  EXPECT_EQ(recorder.calls, (Calls{"save", "exit", "sound DECIDE"}));
+  EXPECT_EQ(recorder.calls, (Calls{"sound CURSOR", "save", "exit"}));
 }
 
 TEST(UiFlow, ReenterStartsAtSetup)
@@ -281,7 +285,7 @@ TEST(UiFlow, ReenterStartsAtSetup)
   flow.Handle(UiEvent::YES, 700);
   EXPECT_EQ(flow.screen(), Screen::SETUP);
   EXPECT_EQ(flow.tab(), Screen::SETUP);
-  EXPECT_EQ(recorder.calls, (Calls{"enter", "sound OPEN"}));
+  EXPECT_EQ(recorder.calls, (Calls{"sound CURSOR", "enter", "sound OPEN"}));
 }
 
 TEST(UiFlow, IgnoredEvents)
@@ -303,7 +307,8 @@ TEST(UiFlow, IgnoredEvents)
   flow.Handle(UiEvent::HOME, 120);
   flow.Handle(UiEvent::VALUE_STEP, 130);
   EXPECT_EQ(flow.screen(), Screen::MENU_CONFIRM);
-  EXPECT_TRUE(recorder.calls.empty());
+  // 鳴るのは、最初の MENU の 1 回だけ
+  EXPECT_EQ(recorder.calls, (Calls{"sound CURSOR"}));
   // 開き直しで時間が延びていない（最初の MENU から 5 秒）
   flow.Tick(5100);
   EXPECT_EQ(flow.screen(), Screen::HOME);
@@ -324,7 +329,8 @@ TEST(UiFlow, IgnoredEvents)
   flow.Handle(UiEvent::VALUE_STEP, 7040);
   EXPECT_EQ(flow.screen(), Screen::HOME_CONFIRM);
   EXPECT_EQ(flow.tab(), Screen::SETUP);
-  EXPECT_TRUE(recorder.calls.empty());
+  // 鳴るのは、最初の HOME の 1 回だけ
+  EXPECT_EQ(recorder.calls, (Calls{"sound CURSOR"}));
 }
 
 TEST(UiFlow, EmptyHooks)
@@ -342,4 +348,46 @@ TEST(UiFlow, EmptyHooks)
   flow.Handle(UiEvent::HOME, 70);
   flow.Handle(UiEvent::YES, 80);
   EXPECT_EQ(flow.screen(), Screen::HOME);
+}
+
+TEST(UiFlow, YesFromInsideAHookIsNotHandledTwice)
+{
+  // 口の中から、続けて YES が来たとき（押した 2 回目が、口の処理の途中で届いたとき）。口は 1 回しか呼ばない
+  Recorder recorder;
+  UiFlow * flow_ptr = nullptr;
+  int reentered = 0;
+  UiFlowHooks hooks = recorder.Make();
+  hooks.on_maintenance_enter = [&]() {
+      recorder.calls.push_back("enter");
+      if (++reentered == 1) {
+        flow_ptr->Handle(UiEvent::YES, 1201);
+      }
+    };
+  hooks.save = [&]() {
+      recorder.calls.push_back("save");
+      if (++reentered == 1) {
+        flow_ptr->Handle(UiEvent::YES, 2001);
+      }
+      return true;
+    };
+  hooks.on_maintenance_exit = [&]() {
+      recorder.calls.push_back("exit");
+      if (++reentered == 2) {
+        flow_ptr->Handle(UiEvent::YES, 2002);
+      }
+    };
+  UiFlow flow(hooks);
+  flow_ptr = &flow;
+  flow.Handle(UiEvent::BOOT_DONE, 0);
+  flow.Handle(UiEvent::MENU, 1000);
+  flow.Handle(UiEvent::YES, 1200);
+  EXPECT_EQ(flow.screen(), Screen::SETUP);
+  EXPECT_EQ(recorder.calls, (Calls{"sound CURSOR", "enter", "sound OPEN"}));
+
+  recorder.calls.clear();
+  reentered = 0;
+  flow.Handle(UiEvent::HOME, 1900);
+  flow.Handle(UiEvent::YES, 2000);
+  EXPECT_EQ(flow.screen(), Screen::HOME);
+  EXPECT_EQ(recorder.calls, (Calls{"sound CURSOR", "save", "exit", "sound DECIDE"}));
 }

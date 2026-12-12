@@ -3,6 +3,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 
 // ホームに出す値。制御の側が埋めて、画面が読む。
 
@@ -52,5 +53,15 @@ struct HomeData
   bool spin = false;
   char alert[32] = "";         // 空なら、エラーの帯を出さない
 };
+
+// エラーの帯が空のときだけ、text を入れる（制御が出したエラーを優先する）。入れたら true。長ければ切る
+inline bool SetAlertIfEmpty(HomeData & data, const char * text)
+{
+  if (text == nullptr || data.alert[0] != '\0') {
+    return false;
+  }
+  snprintf(data.alert, sizeof(data.alert), "%s", text);
+  return true;
+}
 
 #endif  // GAMMA_TURRET_P4X_FW__HOME_DATA_HPP_

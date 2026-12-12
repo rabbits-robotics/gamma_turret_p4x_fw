@@ -483,4 +483,14 @@ void Build(const Input & in, Scene & out)
     Vec3{robot_shape::ANCHOR_LOAD[0], robot_shape::ANCHOR_LOAD[1], robot_shape::ANCHOR_LOAD[2]});
 }
 
+Input Sanitize(const Input & in)
+{
+  Input out = in;
+  if (!std::isfinite(out.neck_yaw_rad)) {
+    out.neck_valid = false;
+    out.neck_yaw_rad = 0.0f;
+  }
+  return out;
+}
+
 }  // namespace robot_view

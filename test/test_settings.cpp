@@ -15,6 +15,7 @@ struct FakeStore
   int writes = 0;
   bool read_ok = true;
   bool write_ok = true;
+  std::string fail_key;   // この鍵だけ、書くのに失敗させる
 
   SettingsStore Make()
   {
@@ -31,7 +32,7 @@ struct FakeStore
         return true;
       };
     store.write = [this](const char * key, int32_t raw) {
-        if (!write_ok) {
+        if (!write_ok || fail_key == key) {
           return false;
         }
         values[key] = raw;
@@ -304,4 +305,154 @@ TEST(Settings, SaveFails)
   EXPECT_TRUE(settings.Save());
   EXPECT_FLOAT_EQ(settings.applied(SettingId::LEG_KP), 2.9f);
   EXPECT_EQ(fake.values.at("leg_kp"), 29);
+}
+
+TEST(SettingsText, ValueWithUnit)
+{
+  char buf[24];
+  FormatSettingValue(SettingId::FIRE_PULSE, 1450, buf, sizeof(buf));
+  EXPECT_STREQ(buf, "1450 us");
+  FormatSettingValue(SettingId::LEG_KP, 30, buf, sizeof(buf));
+  EXPECT_STREQ(buf, "3.0");
+  FormatSettingValue(SettingId::SPIN_SPEED, 45, buf, sizeof(buf));
+  EXPECT_STREQ(buf, "4.5 rad/s");
+  FormatSettingValue(SettingId::VOLUME, 70, buf, sizeof(buf));
+  EXPECT_STREQ(buf, "70 %");
+}
+
+TEST(SettingsText, NoChangesGiveNoLines)
+{
+  FakeStore fake;
+  Settings settings(fake.Make());
+  settings.Load();
+  char lines[SETTING_CHANGE_ROWS][SETTING_CHANGE_TEXT];
+  EXPECT_EQ(FormatSettingChanges(settings, lines), 0u);
+}
+
+TEST(SettingsText, ChangesShowTheAppliedValueThenTheNewValue)
+{
+  FakeStore fake;
+  Settings settings(fake.Make());
+  settings.Load();
+  StepTimes(settings, SettingId::LEG_KP, -1, 10);
+  settings.Step(SettingId::FIRE_PULSE, +1);
+  char lines[SETTING_CHANGE_ROWS][SETTING_CHANGE_TEXT];
+  ASSERT_EQ(FormatSettingChanges(settings, lines), 2u);
+  EXPECT_STREQ(lines[0], "FIRE PULSE 1450 -> 1460");
+  EXPECT_STREQ(lines[1], "LEG KP 3.0 -> 2.0");
+
+  // 保存したら、並べるものが無くなる
+  EXPECT_TRUE(settings.Save());
+  EXPECT_EQ(FormatSettingChanges(settings, lines), 0u);
+}
+
+TEST(SettingsText, FourChangesFitWithoutMore)
+{
+  FakeStore fake;
+  Settings settings(fake.Make());
+  settings.Load();
+  settings.Step(SettingId::VOLUME, -1);
+  settings.Step(SettingId::FIRE_PULSE, +1);
+  settings.Step(SettingId::LEG_KP, -1);
+  settings.Step(SettingId::MAX_TURN, +1);
+  char lines[SETTING_CHANGE_ROWS][SETTING_CHANGE_TEXT];
+  ASSERT_EQ(FormatSettingChanges(settings, lines), 4u);
+  EXPECT_STREQ(lines[0], "VOLUME 70 -> 65");
+  EXPECT_STREQ(lines[3], "MAX TURN 3.0 -> 3.5");
+}
+
+TEST(SettingsText, MoreThanFourChangesEndWithTheRest)
+{
+  FakeStore fake;
+  Settings settings(fake.Make());
+  settings.Load();
+  settings.Step(SettingId::VOLUME, -1);
+  settings.Step(SettingId::BRIGHTNESS, -1);
+  settings.Step(SettingId::FIRE_PULSE, +1);
+  settings.Step(SettingId::FIRE_PERIOD, +1);
+  settings.Step(SettingId::LEG_KP, -1);
+  settings.Step(SettingId::LEG_KD, +1);
+  settings.Step(SettingId::SPIN_SPEED, +1);
+  char lines[SETTING_CHANGE_ROWS][SETTING_CHANGE_TEXT];
+  ASSERT_EQ(FormatSettingChanges(settings, lines), 5u);
+  EXPECT_STREQ(lines[0], "VOLUME 70 -> 65");
+  EXPECT_STREQ(lines[3], "FIRE PERIOD 100 -> 110");
+  EXPECT_STREQ(lines[4], "+ 3 MORE");
+}
+
+TEST(SettingsText, TheLongestLineFits)
+{
+  FakeStore fake;
+  fake.values["fire_per"] = 1000;
+  Settings settings(fake.Make());
+  settings.Load();
+  settings.Step(SettingId::FIRE_PERIOD, -1);
+  char lines[SETTING_CHANGE_ROWS][SETTING_CHANGE_TEXT];
+  ASSERT_EQ(FormatSettingChanges(settings, lines), 1u);
+  EXPECT_STREQ(lines[0], "FIRE PERIOD 1000 -> 990");
+}
+
+TEST(Settings, LoadReportsRejectedValues)
+{
+  FakeStore fake;
+  fake.values["leg_kp"] = 20;      // 使える
+  fake.values["fire_pw"] = 5000;   // 範囲の外
+  fake.values["spin"] = 42;        // 刻みに乗らない
+  Settings settings(fake.Make());
+  SettingId rejected[SETTING_COUNT] = {};
+  EXPECT_EQ(settings.Load(rejected, SETTING_COUNT), 2u);
+  EXPECT_EQ(rejected[0], SettingId::FIRE_PULSE);
+  EXPECT_EQ(rejected[1], SettingId::SPIN_SPEED);
+  EXPECT_FLOAT_EQ(settings.applied(SettingId::LEG_KP), 2.0f);
+  EXPECT_FLOAT_EQ(settings.applied(SettingId::FIRE_PULSE), 1450.0f);
+}
+
+TEST(Settings, LoadCountsRejectedValuesBeyondTheBuffer)
+{
+  FakeStore fake;
+  fake.values["fire_pw"] = 5000;
+  fake.values["spin"] = 42;
+  Settings settings(fake.Make());
+  SettingId rejected[1] = {SettingId::VOLUME};
+  EXPECT_EQ(settings.Load(rejected, 1), 2u);
+  EXPECT_EQ(rejected[0], SettingId::FIRE_PULSE);
+  // 受け取る場所を渡さなくても、数は返る
+  EXPECT_EQ(settings.Load(), 2u);
+}
+
+TEST(Settings, LoadDoesNotReportMissingOrUnreadableKeys)
+{
+  // 鍵が無いのは、1 回も保存していないときのふつうの状態。捨てた値には数えない
+  FakeStore fake;
+  Settings settings(fake.Make());
+  EXPECT_EQ(settings.Load(), 0u);
+  fake.values["leg_kp"] = 20;
+  fake.read_ok = false;
+  EXPECT_EQ(settings.Load(), 0u);
+}
+
+TEST(Settings, PartialSaveKeepsEachKeyConsistent)
+{
+  // 1 つの鍵だけ書けなかったとき。書けた鍵は効いて、書けなかった鍵は変える前のまま残る
+  FakeStore fake;
+  Settings settings(fake.Make());
+  settings.Load();
+  settings.Step(SettingId::LEG_KP, -1);
+  settings.Step(SettingId::LEG_KD, +1);
+  fake.fail_key = "leg_kd";
+  EXPECT_FALSE(settings.Save());
+  EXPECT_FLOAT_EQ(settings.applied(SettingId::LEG_KP), 2.9f);
+  EXPECT_FLOAT_EQ(settings.applied(SettingId::LEG_KD), 0.15f);
+  EXPECT_EQ(fake.values.at("leg_kp"), 29);
+  EXPECT_EQ(fake.values.count("leg_kd"), 0u);
+  SettingId changed[SETTING_COUNT] = {};
+  EXPECT_EQ(settings.Changed(changed, SETTING_COUNT), 1u);
+  EXPECT_EQ(changed[0], SettingId::LEG_KD);
+
+  // 書けるようになったら、残っていた鍵だけを書く
+  fake.fail_key.clear();
+  fake.writes = 0;
+  EXPECT_TRUE(settings.Save());
+  EXPECT_EQ(fake.writes, 1);
+  EXPECT_EQ(fake.values.at("leg_kd"), 16);
 }

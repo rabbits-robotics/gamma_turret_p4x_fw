@@ -3,12 +3,16 @@
 #include <esp_log.h>
 #include <esp_timer.h>
 
+#include "ui_dialog.hpp"
 #include "ui_home.hpp"
+#include "ui_maint.hpp"
+#include "ui_theme.hpp"
 
 namespace
 {
 
 constexpr const char * TAG = "ui";
+constexpr const char * SAVE_FAILED_ALERT = "SETTINGS NOT SAVED";   // 保存に失敗したとき、ホームのエラーの帯に出す
 
 constexpr uint32_t UI_TASK_STACK = 8192;
 constexpr UBaseType_t UI_TASK_PRIORITY = 1;
@@ -29,7 +33,7 @@ Ui::Ui(const UiConfig & config, Settings & settings)
   settings_(settings),
   flow_(UiFlowHooks{
       config.on_maintenance_enter,
-      [&settings]() {return settings.Save();},
+      [this]() {return Save();},
       config.on_maintenance_exit,
       config.play_sound}),
   touch_(config.touch)
@@ -54,6 +58,7 @@ UiStatus Ui::status()
   status.started = started_;
   status.touch = port_.touch();
   status.failed = failed_;
+  status.screen = screen_;
   status.fps = fps_;
   status.draw_ms_max = draw_ms_max_.exchange(0);
   status.render_ms_max = render_ms_max_.exchange(0);
@@ -69,8 +74,7 @@ void Ui::TaskEntry(void * arg)
 
 void Ui::Run()
 {
-  // 設定を読んで、音量を渡す。画面を待つ前に済ませる
-  settings_.Load();
+  // 保存してあった音量を渡す。画面を待つ前に済ませる（設定は、Start の前に読んである）
   if (config_.set_volume) {
     config_.set_volume(static_cast<int>(settings_.applied_raw(SettingId::VOLUME)));
   }
@@ -121,8 +125,21 @@ void Ui::Run()
 void Ui::Build()
 {
   home_screen_ = lv_screen_active();
-  CreateHome(home_screen_, config_.logo_argb8888, [this]() {OnMenu();});
-  flow_.Handle(UiEvent::BOOT_DONE, lv_tick_get());
+  CreateHome(home_screen_, config_.logo_argb8888, [this]() {Send(UiEvent::MENU);});
+
+  // 整備のページは、別の画面に作っておいて、入るときに切り替える
+  maint_screen_ = lv_obj_create(nullptr);
+  ui_theme::SetupScreen(maint_screen_);
+  MaintCallbacks callbacks;
+  callbacks.on_tab = [this](Screen tab) {
+      Send(tab == Screen::TUNE ? UiEvent::TAB_TUNE : tab == Screen::PC ? UiEvent::TAB_PC : UiEvent::TAB_SETUP);
+    };
+  callbacks.on_step = [this](SettingId id, int direction) {OnStep(id, direction);};
+  callbacks.on_defaults = [this]() {OnDefaults();};
+  callbacks.on_home = [this]() {Send(UiEvent::HOME);};
+  CreateMaint(maint_screen_, callbacks);
+
+  Send(UiEvent::BOOT_DONE);
 
   lv_display_t * display = lv_display_get_default();
   lv_display_add_event_cb(display, OnRenderStart, LV_EVENT_RENDER_START, this);
@@ -151,13 +168,18 @@ void Ui::OnRenderReady(lv_event_t * event)
 void Ui::Periodic()
 {
   const uint32_t now_ms = lv_tick_get();
-  flow_.Tick(now_ms);
+  flow_.Tick(now_ms);   // MENU の確認の時間切れ
+  Sync();
 
   // 整備の間は、ホームが出ていないので、値を読まない
   if (!flow_.maintenance()) {
+    home_data_ = HomeData{};
     if (config_.read_home) {
-      home_data_ = HomeData{};
       config_.read_home(home_data_);
+    }
+    // 保存に失敗したままなら、エラーの帯で知らせる（制御が出したエラーがあれば、そちらを出す）
+    if (save_failed_) {
+      SetAlertIfEmpty(home_data_, SAVE_FAILED_ALERT);
     }
     UpdateHome(home_data_);
   }
@@ -170,11 +192,99 @@ void Ui::Periodic()
   }
 }
 
-void Ui::OnMenu()
+// HOME の確認の YES で呼ばれる。保存できなかった値は、画面の上に残り、次の YES でもう一度書く
+bool Ui::Save()
 {
-  // 確認と整備のページは、まだ無い。MENU を受けて、すぐ NO を返す
-  const uint32_t now_ms = lv_tick_get();
-  flow_.Handle(UiEvent::MENU, now_ms);
-  ESP_LOGI(TAG, "MENU pressed (the maintenance pages are not built yet)");
-  flow_.Handle(UiEvent::NO, now_ms);
+  save_failed_ = !settings_.Save();
+  if (save_failed_) {
+    ESP_LOGW(TAG, "settings were not saved. the changed values stay on the screen and are tried again at the next save");
+  }
+  return !save_failed_;
+}
+
+// 画面の出来事を、ページの移り変わりに渡して、画面を合わせる
+void Ui::Send(UiEvent event)
+{
+  flow_.Handle(event, lv_tick_get());
+  Sync();
+}
+
+// 出ている画面を、ページの移り変わり（flow_）に合わせる
+void Ui::Sync()
+{
+  const Screen screen = flow_.screen();
+  if (screen == shown_) {
+    return;
+  }
+  shown_ = screen;
+  screen_ = screen;
+  switch (screen) {
+    case Screen::BOOT:
+      break;
+    case Screen::HOME:
+      CloseConfirm();
+      if (lv_screen_active() != home_screen_) {
+        lv_screen_load(home_screen_);
+      }
+      break;
+    case Screen::MENU_CONFIRM:
+      ShowConfirm(
+        "MENU", "MOTORS WILL BE", "TURNED OFF.", nullptr, 0, [this]() {Send(UiEvent::YES);},
+        [this]() {Send(UiEvent::NO);});
+      break;
+    case Screen::SETUP:
+    case Screen::TUNE:
+    case Screen::PC:
+      CloseConfirm();
+      RefreshMaint();
+      if (lv_screen_active() != maint_screen_) {
+        lv_screen_load(maint_screen_);
+      }
+      break;
+    case Screen::HOME_CONFIRM: {
+        // 変えた値を並べる。YES で保存される
+        char lines[SETTING_CHANGE_ROWS][SETTING_CHANGE_TEXT];
+        const char * line_ptrs[SETTING_CHANGE_ROWS];
+        const size_t count = FormatSettingChanges(settings_, lines);
+        for (size_t i = 0; i < count; ++i) {
+          line_ptrs[i] = lines[i];
+        }
+        ShowConfirm(
+          "HOME", "MOTORS WILL BE", "TURNED ON.", line_ptrs, count, [this]() {Send(UiEvent::YES);},
+          [this]() {Send(UiEvent::NO);});
+        break;
+      }
+  }
+}
+
+// 整備のページの値を、いまの設定で描き直す
+void Ui::RefreshMaint()
+{
+  SetupInfo info;
+  if (config_.read_info) {
+    config_.read_info(info);
+  }
+  ShowMaintTab(flow_.tab(), settings_, info, home_data_.pc_link);
+}
+
+void Ui::OnStep(SettingId id, int direction)
+{
+  if (!settings_.Step(id, direction)) {
+    return;   // 範囲の端。音も鳴らさない
+  }
+  // 音量と明るさは、その場で効かせる（音量は、効果音の前に変えて、新しい大きさで鳴らす）
+  if (id == SettingId::VOLUME && config_.set_volume) {
+    config_.set_volume(static_cast<int>(settings_.edit_raw(id)));
+  } else if (id == SettingId::BRIGHTNESS && config_.set_backlight) {
+    config_.set_backlight(static_cast<uint8_t>(settings_.edit_raw(id)));
+  }
+  flow_.Handle(UiEvent::VALUE_STEP, lv_tick_get());
+  RefreshMaint();
+}
+
+void Ui::OnDefaults()
+{
+  settings_.ResetTuneToDefaults();
+  flow_.Handle(UiEvent::VALUE_STEP, lv_tick_get());
+  RefreshMaint();
 }

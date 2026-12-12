@@ -18,6 +18,7 @@
 #include "board_power.hpp"
 #include "display.hpp"
 #include "home_data.hpp"
+#include "settings.hpp"
 #include "sound_player.hpp"
 #include "sound_table.hpp"
 #include "ui.hpp"
@@ -26,6 +27,21 @@
 extern const uint8_t UI_LOGO_START[] asm("_binary_logo_58x58_argb8888_start");
 
 constexpr uint32_t UI_PANEL_POLL_MS = 20;   // 画面の初期化が終わったかを見る間隔
+
+// 保存してある設定を読む。入っていたのに使えなかった値（範囲の外、刻みに乗らない）は、既定にして、ログに出す。
+// 制御が値を読み始める前と、Ui::Start の前に呼ぶ
+inline void LoadSettings(Settings & settings)
+{
+  SettingId rejected[SETTING_COUNT] = {};
+  const size_t count = settings.Load(rejected, SETTING_COUNT);
+  for (size_t i = 0; i < count && i < SETTING_COUNT; ++i) {
+    ESP_LOGW("ui", "stored value of %s is out of range or off the step. the default is used",
+      Settings::Item(rejected[i]).key);
+  }
+  ESP_LOGI("ui", "settings loaded (vol=%ld bl=%ld)",
+    static_cast<long>(settings.applied_raw(SettingId::VOLUME)),
+    static_cast<long>(settings.applied_raw(SettingId::BRIGHTNESS)));
+}
 
 // power、sound、display は、Ui より長く生きていること。
 // read_home は、ホームに出す値を埋める関数（制御を移すまでは、何もしない関数を渡す）

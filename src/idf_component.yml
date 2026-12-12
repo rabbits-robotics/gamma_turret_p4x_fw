@@ -1,3 +1,9 @@
-# 音のコーデック（ES8311）のドライバ
 dependencies:
+  # 音のコーデック（ES8311）のドライバ
   espressif/esp_codec_dev: "^1.5.10"
+  # 画面の部品を描くライブラリ。出荷時ファームウェアと同じ版に固定する
+  lvgl/lvgl: "9.5.0"
+  # LVGL のタスクと、画面（MIPI DSI）とタッチの登録
+  espressif/esp_lvgl_port: "^2.7.2"
+  # タッチのドライバの共通の口（components/esp_lcd_touch_cst3xx が使う）
+  espressif/esp_lcd_touch: "^1.1.0"

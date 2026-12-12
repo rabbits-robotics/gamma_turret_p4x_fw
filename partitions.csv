@@ -1,0 +1,7 @@
+# Partition table of gamma_turret_p4x_fw (16 MB flash)
+# nvs and phy_init are at the same place and size as "Single factory app (large)" of ESP-IDF. Only the app is 3 MB.
+# ASCII only: PlatformIO reads this file with the default encoding of the PC.
+# Name,   Type, SubType, Offset,  Size
+nvs,      data, nvs,     0x9000,  0x6000
+phy_init, data, phy,     0xf000,  0x1000
+factory,  app,  factory, 0x10000, 3M

@@ -7,9 +7,11 @@
 
 #ifdef GAMMA_BRINGUP_TEST
 
+#include <atomic>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <new>
 
 #include <dirent.h>
 #include <driver/gpio.h>
@@ -30,10 +32,15 @@
 #include "board.hpp"
 #include "board_power.hpp"
 #include "bringup_imu.hpp"
+#include "demo_home.hpp"
 #include "display.hpp"
 #include "display_table.hpp"
+#include "home_data.hpp"
+#include "settings.hpp"
 #include "sound_player.hpp"
 #include "sound_table.hpp"
+#include "ui.hpp"
+#include "ui_table.hpp"
 
 namespace
 {
@@ -66,6 +73,9 @@ BoardPower power;
 SoundPlayer * sound = nullptr;  // app_main で作る。作れなければ nullptr のまま
 Display * display = nullptr;    // app_main で作る。作れなければ nullptr のまま
 const uint8_t * boot_image = nullptr;  // 起動の絵。無ければ nullptr
+Settings settings(SettingsStore{});  // 保存先は、まだ無い。既定の値で動く
+Ui * ui = nullptr;              // u で作る。始めたあとは、画面を LVGL が描く
+std::atomic<int> ui_demo{0};    // 1 ならホームに試しの値を出す。0 なら何も入れない（データが来ていないときの見え方）
 
 // n で順に鳴らすファイルの一覧（SOUND_DIR からの相対パス）
 char sound_list[SOUND_LIST_MAX][SOUND_PATH_MAX];
@@ -287,6 +297,23 @@ void PrintPower()
   } else {
     printf("display: not started\n");
   }
+
+  if (ui != nullptr) {
+    const UiStatus status = ui->status();
+    printf("ui: started=%d touch=%d failed=%d fps=%lu draw_ms=%lu render_ms=%lu stack_free=%lu\n",
+      status.started ? 1 : 0, status.touch ? 1 : 0, status.failed ? 1 : 0, static_cast<unsigned long>(status.fps),
+      static_cast<unsigned long>(status.draw_ms_max), static_cast<unsigned long>(status.render_ms_max),
+      static_cast<unsigned long>(status.stack_free_bytes));
+  } else {
+    printf("ui: not started\n");
+  }
+
+  // 空きメモリ。min は、起動してからの最小
+  printf("heap: internal=%lu (min %lu) spiram=%lu (min %lu)\n",
+    static_cast<unsigned long>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL)),
+    static_cast<unsigned long>(heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL)),
+    static_cast<unsigned long>(heap_caps_get_free_size(MALLOC_CAP_SPIRAM)),
+    static_cast<unsigned long>(heap_caps_get_minimum_free_size(MALLOC_CAP_SPIRAM)));
 }
 
 // SOUND_DIR の下のフォルダ sub にある .wav を、一覧に足す
@@ -392,6 +419,29 @@ esp_err_t ShowTestPattern(long id)
   return err;
 }
 
+// 操作画面（ホーム）を始める。demo が true なら、試しの値を出す。2 回目からは、値の出し方だけを切り替える。
+// 起動の絵を出してから 1.5 秒たつまでは、ホームに切り替わらない
+esp_err_t StartUi(bool demo)
+{
+  ui_demo = demo ? 1 : 0;
+  if (ui != nullptr) {
+    return ESP_OK;
+  }
+  if (display == nullptr || sound == nullptr) {
+    return ESP_ERR_INVALID_STATE;
+  }
+  const UiConfig config = MakeUiConfig(power, *sound, *display, [](HomeData & data) {
+        if (ui_demo != 0) {
+          FillDemoHome(static_cast<uint32_t>(esp_timer_get_time() / 1000), data);
+        }
+      });
+  ui = new (std::nothrow) Ui(config, settings);
+  if (ui == nullptr) {
+    return ESP_ERR_NO_MEM;
+  }
+  return ui->Start();
+}
+
 // i の実行中に押されたキー。a と w は、測定を止めずに音を鳴らす（鳴らしながら IMU の周期を測るため）
 bool OnImuKey(char key)
 {
@@ -455,7 +505,8 @@ void PrintHelp()
     "  n          play the next file in sound/voice and sound/se on the microSD\n"
     "  v <0-100>  volume\n"
     "  k <0-100>  LCD backlight\n"
-    "  t <0-3>    LCD test picture (0: boot image, 1: color bars, 2: white, 3: black)\n"
+    "  t <0-3>    LCD test picture (0: boot image, 1: color bars, 2: white, 3: black; not after u)\n"
+    "  u <1-2>    start the UI (home). 1 = no data, 2 = demo values. the picture commands stop working\n"
     "  h          this help\n",
     BoardPowerReport::NOT_RUN, IMU_STATS_MAX_S, IMU_RAW_MAX_S);
 }
@@ -563,6 +614,12 @@ void Dispatch(const char * line)
     case 't':
       if (n == 2 && arg >= 0 && arg <= 3) {
         printf("picture %ld: %s\n", arg, esp_err_to_name(ShowTestPattern(arg)));
+        return;
+      }
+      break;
+    case 'u':
+      if (n == 2 && arg >= 1 && arg <= 2) {
+        printf("ui %ld: %s\n", arg, esp_err_to_name(StartUi(arg == 2)));
         return;
       }
       break;

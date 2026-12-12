@@ -30,6 +30,30 @@ CONFIG_FATFS_ALLOC_PREFER_EXTRAM=n
 # PSRAM が見つからなくても、起動を止めない（画面だけが出なくなる）
 CONFIG_SPIRAM_IGNORE_NOTFOUND=y
 
-# アプリのパーティションを 1.5 MB にする。ロゴ（0.46 MB）を入れると、既定の 1 MB に入らない。
+# アプリのパーティションを 3 MB にする（partitions.csv）。ロゴと LVGL を入れると、ESP-IDF が持っている表（1 MB、1.5 MB）に入らない。
 # 書き込まれるパーティション表は platformio.ini の board_build.partitions で決まるので、そちらと揃える
-CONFIG_PARTITION_TABLE_SINGLE_APP_LARGE=y
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
+
+# 速さを優先して最適化する（-O2。出荷時ファームウェアと同じ）。既定の -Og だと、LVGL の描画が遅い
+CONFIG_COMPILER_OPTIMIZATION_PERF=y
+
+# 画面の部品を描くライブラリ（LVGL）。値は、出荷時ファームウェアと同じ
+# メモリは C ライブラリの malloc から取る（LVGL の中の固定の領域を使わない）
+CONFIG_LV_USE_CLIB_MALLOC=y
+# 画面を描き直す間隔 [ms]
+CONFIG_LV_DEF_REFR_PERIOD=20
+# 描画のバッファの境界と、重ね描きのバッファの大きさ。画像の回転と合成をチップの回路（PPA）で行うのに要る
+CONFIG_LV_DRAW_BUF_ALIGN=64
+CONFIG_LV_DRAW_LAYER_SIMPLE_BUF_SIZE=65536
+CONFIG_LV_USE_PPA=y
+CONFIG_LV_USE_PPA_IMG=y
+CONFIG_LVGL_PORT_ENABLE_PPA=y
+# 部品の見た目の検索を速くする
+CONFIG_LV_OBJ_STYLE_CACHE=y
+# 使う大きさのフォント（Montserrat。14 は既定で入る）
+CONFIG_LV_FONT_MONTSERRAT_10=y
+CONFIG_LV_FONT_MONTSERRAT_12=y
+CONFIG_LV_FONT_MONTSERRAT_16=y
+CONFIG_LV_FONT_MONTSERRAT_20=y
+CONFIG_LV_FONT_MONTSERRAT_26=y

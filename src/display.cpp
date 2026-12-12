@@ -54,10 +54,14 @@ esp_err_t Display::Draw(const uint8_t * rgb565)
   if (rgb565 == nullptr) {
     return ESP_ERR_INVALID_ARG;
   }
-  if (!ok_) {
+  if (!ok_ || taken_) {
     return ESP_ERR_INVALID_STATE;
   }
   xSemaphoreTake(mutex_, portMAX_DELAY);
+  if (taken_) {
+    xSemaphoreGive(mutex_);
+    return ESP_ERR_INVALID_STATE;
+  }
   const esp_err_t err = esp_lcd_panel_draw_bitmap(panel_, 0, 0, config_.h_res, config_.v_res, rgb565);
   xSemaphoreGive(mutex_);
   return err;
@@ -65,10 +69,14 @@ esp_err_t Display::Draw(const uint8_t * rgb565)
 
 esp_err_t Display::Fill(uint16_t rgb565)
 {
-  if (!ok_) {
+  if (!ok_ || taken_) {
     return ESP_ERR_INVALID_STATE;
   }
   xSemaphoreTake(mutex_, portMAX_DELAY);
+  if (taken_) {
+    xSemaphoreGive(mutex_);
+    return ESP_ERR_INVALID_STATE;
+  }
   // 画面のバッファへ直接書いて、そのバッファを指して描画を呼ぶ（ドライバはコピーをせず、キャッシュを書き出すだけ）
   uint16_t * pixels = reinterpret_cast<uint16_t *>(frame_buffer_);
   const size_t count = static_cast<size_t>(config_.h_res) * config_.v_res;
@@ -86,6 +94,18 @@ esp_err_t Display::SetBacklight(uint8_t percent)
     return ESP_ERR_INVALID_STATE;
   }
   return Call<uint8_t>(config_.set_backlight, percent) ? ESP_OK : ESP_FAIL;
+}
+
+esp_lcd_panel_handle_t Display::TakePanel()
+{
+  if (!ok_) {
+    return nullptr;
+  }
+  // 描いている途中の Draw / Fill が終わるのを待ってから渡す
+  xSemaphoreTake(mutex_, portMAX_DELAY);
+  taken_ = true;
+  xSemaphoreGive(mutex_);
+  return panel_;
 }
 
 DisplayStatus Display::status() const

@@ -21,6 +21,9 @@ constexpr Rgb DIM{0x2B, 0x5D, 0x55};          // 消えている札の枠、地�
 constexpr Rgb WARN{0xFF, 0xB0, 0x20};         // 高温、変えた値、整備の帯、確認
 constexpr Rgb ERROR_COLOR{0xFF, 0x4A, 0x3D};  // 未接続、JAM、PC LINK なし
 constexpr Rgb WHITE{0xEA, 0xFF, 0xF9};        // 前輪、水平儀の機体の印
+constexpr Rgb GRID{0x09, 0x13, 0x14};         // 地の格子。主の色を、地に 4.5 % 重ねた色
+
+constexpr int32_t GRID_STEP_PX = 24;          // 地の格子の間隔
 
 }  // namespace ui_colors
 

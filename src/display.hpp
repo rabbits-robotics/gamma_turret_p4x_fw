@@ -5,6 +5,7 @@
 // 初期化には約 0.8 秒かかるので、Start() を呼んだ側は待たない。
 // 途中で失敗したら、作ったものを放し、液晶の電源を切って、failed にする。止まらない。
 // 画面のバッファは PSRAM に確保される（ESP-IDF のドライバの決まり）。PSRAM が無いと失敗する。
+// 初期化のあと、TakePanel() でパネルを渡すと、画面を描くのは渡した先になる。
 #ifndef GAMMA_TURRET_P4X_FW__DISPLAY_HPP_
 #define GAMMA_TURRET_P4X_FW__DISPLAY_HPP_
 
@@ -74,6 +75,10 @@ public:
   // バックライトの明るさ（0〜100）。戻り値は Draw と同じ。切り替えられなければ ESP_FAIL
   esp_err_t SetBacklight(uint8_t percent);
 
+  // パネルを、画面を描く別の仕組み（LVGL）へ渡す。初期化が終わる前と、失敗したあとは nullptr。
+  // 呼んだあとは、Draw と Fill が ESP_ERR_INVALID_STATE を返す（画面は、渡した先が描く）。SetBacklight は使える
+  esp_lcd_panel_handle_t TakePanel();
+
   DisplayStatus status() const;
 
 private:
@@ -95,6 +100,7 @@ private:
 
   std::atomic<bool> ok_{false};
   std::atomic<bool> failed_{false};
+  std::atomic<bool> taken_{false};  // パネルを渡した
   std::atomic<int64_t> shown_us_{-1};
   std::atomic<uint32_t> stack_free_bytes_{0};
 };

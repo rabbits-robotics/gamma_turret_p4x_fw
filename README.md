@@ -70,7 +70,7 @@ VS Code + PlatformIO IDE 拡張機能。platform とボードの定義は `platf
 - Windows では VS Code か PowerShell からビルドする。Git Bash（MSYS）からだと、ツールのインストーラが非対応として止まる
 - 初回のビルドは、`espressif/i2c_bus`、`espressif/esp_codec_dev`、`espressif/cmake_utilities`（`esp_lcd_st7102` が使う）を取得するのでネットワークが要る
 - チップの版は `sdkconfig.defaults` で v3.0 以上向けにしている。v3 未満のチップでは動かない（v3 未満と v3 以上のバイナリには互換が無い）
-- アプリのパーティションは 1.5 MB（`partitions_singleapp_large.csv`）。`platformio.ini` の `board_build.partitions` と `sdkconfig.defaults` の両方で指定している。アプリの大きさの上限は `platformio.ini` の `board_upload.maximum_size` で、超えるとビルドがエラーで止まる
+- アプリのパーティションは 3 MB（`partitions.csv`。中は英数字だけにする。PlatformIO が PC の既定の文字コードで読むため）。`platformio.ini` の `board_build.partitions` と `sdkconfig.defaults` の両方で指定している。アプリの大きさの上限は `platformio.ini` の `board_upload.maximum_size` で、超えるとビルドがエラーで止まる
 - 起動のロゴは `assets/logo.png`（元の絵）を変換した `assets/logo_480x480.rgb565` で、ビルドでファームウェアに埋め込まれる。絵を差し替えたら、リポジトリの直下で [ffmpeg](https://ffmpeg.org/) で変換し直す。切り出す範囲（`crop`）は絵に合わせる。最後の `hflip,vflip` は、液晶の向きに合わせて 180° 回すためのもの
 
 ```bash

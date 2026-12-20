@@ -21,12 +21,15 @@ set(FW_DIR ${CMAKE_CURRENT_SOURCE_DIR}/..)
 
 add_executable(gamma_turret_p4x_fw_test
   ${FW_DIR}/src/demo_home.cpp
+  ${FW_DIR}/src/home_imu.cpp
   ${FW_DIR}/src/robot_raster.cpp
   ${FW_DIR}/src/robot_view.cpp
   ${FW_DIR}/src/settings.cpp
   ${FW_DIR}/src/ui_flow.cpp
   test_demo_home.cpp
   test_home_data.cpp
+  test_home_imu.cpp
+  test_robot.cpp
   test_robot_raster.cpp
   test_robot_view.cpp
   test_settings.cpp
@@ -34,6 +37,7 @@ add_executable(gamma_turret_p4x_fw_test
 )
 target_include_directories(gamma_turret_p4x_fw_test PRIVATE
   ${FW_DIR}/src
+  ${FW_DIR}/components/rabcl/include
 )
 target_link_libraries(gamma_turret_p4x_fw_test PRIVATE GTest::gtest_main)
 

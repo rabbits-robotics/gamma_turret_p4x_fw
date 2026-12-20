@@ -23,7 +23,7 @@ gamma_turret_p4x 基板（M5Stack CoreP4X / ESP32-P4 を載せるベース基板
 |---|---|---|
 | 電源 IC | I2C0、100 kHz | M5PM1。入力電圧の読み出し、電源ボタンの設定 |
 | IO エキスパンダ | I2C0、400 kHz | M5IOE1。周辺回路の 3.3V（L3B）、音のコーデックの電源、スピーカーのアンプ、液晶の電源とリセットの入り切り、タッチのリセット、液晶のバックライトの明るさ（PWM）と、microSD の検出。M5-Bus の 3.3V は L3B を通る |
-| IMU | I2C0、400 kHz | LSM6DS3TR-C。立ち上げ確認アプリが 1 kHz で読む |
+| IMU | I2C0、400 kHz | LSM6DS3TR-C。1 kHz で読み、姿勢（Roll / Pitch / Yaw）を推定する |
 | 音のコーデック | I2C0、100 kHz / I2S0 | ES8311。設定と音量は I2C、音は I2S（48 kHz、16 ビット、モノラル）で送る |
 | microSD | SPI3、20 MHz まで | FAT32。音のファイル（WAV）を読む |
 | 液晶 | MIPI DSI（2 レーン、700 Mbps） | 480 × 480、RGB565。パネルの IC は ST7102。画面のバッファは PSRAM に置く |
@@ -52,6 +52,7 @@ gamma_turret_p4x 基板（M5Stack CoreP4X / ESP32-P4 を載せるベース基板
 |---|---|---|
 | [M5PM1](https://github.com/m5stack/M5PM1) | 1.0.7 | git submodule |
 | [M5IOE1](https://github.com/m5stack/M5IOE1) | 1.0.9 | git submodule |
+| [rabcl](https://github.com/rabbits-robotics/rabcl) | - | git submodule |
 | [rabcl_esp32](https://github.com/rabbits-robotics/rabcl_esp32) | - | git submodule |
 | [espressif/i2c_bus](https://components.espressif.com/components/espressif/i2c_bus) | 固定していない（1.x） | ESP-IDF のコンポーネント管理がビルド時に取得する |
 | [espressif/esp_codec_dev](https://components.espressif.com/components/espressif/esp_codec_dev) | 1.5.10 以上の 1.x | ESP-IDF のコンポーネント管理がビルド時に取得する（`rabcl_esp32` が使う） |
@@ -89,7 +90,7 @@ ffmpeg -f lavfi -i "color=c=black:s=480x480" -i assets/logo.png -filter_complex 
 ffmpeg -i assets/logo.png -vf "scale=58:58:flags=lanczos" -frames:v 1 -f rawvideo -pix_fmt bgra assets/logo_58x58.argb8888
 ```
 
-- 単体テスト（gtest）は `test/` にある。マイコンに依らない部分（設定の値、ページの移り変わり、モデルの形と描画、見本の値）を、PC の上で確かめる。cmake と C++ のコンパイラが要る（cmake と ninja は、PlatformIO が入れたものを使える）。初回は googletest を取得するのでネットワークが要る
+- 単体テスト（gtest）は `test/` にある。マイコンに依らない部分（設定の値、ページの移り変わり、モデルの形と描画、見本の値、IMU の値をホームに入れる処理、機体の値）を、PC の上で確かめる。cmake と C++ のコンパイラが要る（cmake と ninja は、PlatformIO が入れたものを使える）。初回は googletest を取得するのでネットワークが要る
 
 ```bash
 cmake -S test -B build
@@ -129,6 +130,7 @@ pio run -e bringup_test --target upload --upload-port <ポート>
 | `o <0\|1>` | 電源 IC の 5V の昇圧出力を切る / 入れる |
 | `i <秒>` | IMU を 1 kHz で読み、終わったら集計を出す（1〜3600 秒）。最後の行は、読み終わったときの IMU の温度。途中でキーを押すと、そこまでの集計を出してやめる。`a` と `w` だけは、やめずに音を鳴らす（`a` は起動の音声、`w` は警告の入り切り）。終わるときに、警告を、始める前の状態に戻す |
 | `r <秒>` | IMU を 1 kHz で読んでメモリにため、終わってから生の値を CSV で出す（1〜10 秒） |
+| `e <秒> [時定数 ms]` | 通常のファームウェアと同じタスクで IMU を読んで姿勢を推定し、1 秒に 10 回、姿勢と角速度を 1 行ずつ出す。終わったら集計を出す（1〜3600 秒）。時定数は、加速度から分かる傾きへ引き寄せる速さ（0〜10000 ms。0 は引き寄せをせず、ジャイロの積分だけ。省くと `src/robot.hpp` の値）。途中でキーを押すとやめる。`a` と `w` だけは、やめずに音を鳴らす |
 | `c <CTRL1_XL> <CTRL2_G> [<レジスタ> <値>]...` | 次の `i` / `r` から使う IMU の設定を差し替える（16 進）。レンジ、出力レート、フィルタを、書き換えなしで比べられる。既定に戻すには `c 8C 8C 13 02 15 00` |
 | `a` | 起動の音声を鳴らす |
 | `w <0\|1>` | 警告を切る / 入れる。入っている間、警告音を繰り返す |
@@ -167,7 +169,7 @@ pio run -e bringup_test --target upload --upload-port <ポート>
 - 液晶の初期化に失敗したとき（PSRAM が使えないときなど）は、液晶の電源を切って、ほかの動きを続ける。ログに `display: init failed` と出る。電源を切れなかったときは `could not power the LCD off` と出る
 - 通常のファームウェアは、起動のロゴを 1.5 秒以上出したあと、操作画面のホームを出す。触らなくても出る。画面の文字は英語（日本語のフォントを入れていない）
 - 操作画面には、ホーム（運転）と整備の 2 つの状態がある。整備の間は、モータを止める。モータの制御がまだ入っていないので、いまは出入りをログに出すだけ（`ui: maintenance enter` / `ui: maintenance exit`）
-  - ホームは、機体のモデル、姿勢、モータの状態を出す。モータの制御が入るまでは、値が来ないので、「データが来ていない」見え方（暗い色、値は `--`、姿勢は `NO DATA`）のまま
+  - ホームは、機体のモデル、姿勢、モータの状態を出す。姿勢は、本体の IMU から推定した値が出る（IMU が読めない間は `NO DATA`）。Yaw は、起動した時点が 0 で、ジャイロのバイアスを引いていないので、置いたままでも流れる（実測で 1 分に約 19°）。モータの状態は、制御が入るまで値が来ないので、「データが来ていない」見え方（暗い色、値は `--`）のまま
   - 整備に入るには、ホームの右下の `MENU` を押し、確認（`MOTORS WILL BE TURNED OFF.`）で `YES` を押す。`NO` を押すか、`YES` も `NO` も押さずに 5 秒たつと、ホームに戻る
   - 整備には 3 つのページがあり、上のタブで切り替える。`SETUP` は、音量、明るさと、ファームウェアの版、microSD（カードを読めるか）、`SPEAKER`（音のコーデックを初期化できたか。音のファイルがあるかは見ない）。`TUNE` は、調整の値（項目、既定、範囲、刻みは `src/settings.cpp` が正。制御が入るまでは、どこにも効かない）。`PC` は、PC が持つ値のためのページで、いまは `NO PC LINK` と出るだけ
   - `−` / `+` は、押し続けると繰り返す。`TUNE` の `DEFAULTS` は、調整の値を画面の上で全部、既定に戻す
@@ -204,6 +206,9 @@ pio run -e bringup_test --target upload --upload-port <ポート>
 - ジャイロは、ローパスフィルタを入れて使う。出力レート 1.66 kHz でフィルタを入れないと、高い周波数のノイズがそのまま乗るため
 - 電源 IC と IO エキスパンダは、M5Stack の公式ライブラリで扱う。出荷時ファームウェアと同じもので、実機で動くことが分かっているため
 - IMU は、ESP-IDF 標準の I2C ドライバで直接読む。1 kHz の読み出しに、ほかのライブラリを挟まないため
+- 姿勢は、ジャイロと加速度の相補フィルタで推定する。センサの中で姿勢を計算しない IMU なので、ファームウェアの側で持つ。軽く、調整するのが時定数 1 つで済むため
+- センサの換算と初期化の手順、軸の対応、姿勢の推定は、共通ライブラリの rabcl に置く。このリポジトリに置くのは、I2C の読み書き、1 kHz のタスク（`src/imu_task.cpp`）、機体への付け方で決まる値（`src/robot.hpp`）だけ。マイコンに依らない部分を、PC の上のテストで確かめるため
+- IMU は、起動で静止を待たない。最初のサンプルの加速度で傾きを決め、その時点から有効にする。Yaw は、推定を始めた時点が 0（磁気が無いので、ジャイロの積分）
 - 立ち上げ確認アプリは、通常のファームウェアから切り離す。通常のファームウェアが変わっても、同じ条件で確かめ直せるようにするため
 - 音は、専用のタスク 1 つで鳴らし、コーデックと microSD の初期化もその中で行う。電源の初期化と制御を、音のために待たせないため
 - 音の形式は 1 つに固定する。再生のたびに I2S の設定を変えずに済ませるため

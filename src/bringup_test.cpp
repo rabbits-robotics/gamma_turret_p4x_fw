@@ -33,6 +33,7 @@
 
 #include "board.hpp"
 #include "board_power.hpp"
+#include "bringup_attitude.hpp"
 #include "bringup_imu.hpp"
 #include "demo_home.hpp"
 #include "display.hpp"
@@ -54,6 +55,7 @@ constexpr const char * NVS_KEY_SEQ = "seq";
 constexpr uint32_t RECORD_SLOTS = 16;  // 残す起動の記録の数。古いものから上書きする
 constexpr int I2C_PROBE_TIMEOUT_MS = 20;
 constexpr long IMU_STATS_MAX_S = 3600;
+constexpr long ATTITUDE_TIME_CONSTANT_MAX_MS = 10000;
 constexpr long IMU_RAW_MAX_S = 10;
 constexpr size_t SOUND_LIST_MAX = 64;  // n で順に鳴らすファイルの数の上限
 
@@ -457,7 +459,7 @@ esp_err_t StartUi(bool demo)
   return ui->Start();
 }
 
-// i の実行中に押されたキー。a と w は、測定を止めずに音を鳴らす（鳴らしながら IMU の周期を測るため）
+// i と e の実行中に押されたキー。a と w は、測定を止めずに音を鳴らす（鳴らしながら IMU の周期を測るため）
 bool OnImuKey(char key)
 {
   if (sound == nullptr) {
@@ -514,6 +516,8 @@ void PrintHelp()
     "  o <0|1>    PM1 5V boost output off / on\n"
     "  i <sec>    read IMU at 1 kHz and print statistics (1-%ld s; a / w play sounds, any other key stops)\n"
     "  r <sec>    read IMU at 1 kHz and print raw CSV (1-%ld s)\n"
+    "  e <sec> [<ms>]  estimate attitude and print it at 10 Hz (1-%ld s; time constant 0-%ld ms, 0 = gyro only;\n"
+    "             a / w play sounds, any other key stops)\n"
     "  c <ctrl1_xl> <ctrl2_g> [<reg> <val>]...  IMU registers for the next i / r (hex)\n"
     "  a          play the boot voice\n"
     "  w <0|1>    warning sound off / on\n"
@@ -523,7 +527,7 @@ void PrintHelp()
     "  t <0-3>    LCD test picture (0: boot image, 1: color bars, 2: white, 3: black; not after u)\n"
     "  u <1-2>    start the UI (home). 1 = no data, 2 = demo values. the picture commands stop working\n"
     "  h          this help\n",
-    BoardPowerReport::NOT_RUN, IMU_STATS_MAX_S, IMU_RAW_MAX_S);
+    BoardPowerReport::NOT_RUN, IMU_STATS_MAX_S, IMU_RAW_MAX_S, IMU_STATS_MAX_S, ATTITUDE_TIME_CONSTANT_MAX_MS);
 }
 
 void Dispatch(const char * line)
@@ -632,6 +636,25 @@ void Dispatch(const char * line)
         return;
       }
       break;
+    case 'e': {
+        // e <秒> [時定数 ms]。時定数を省くと、既定の値
+        long seconds = 0;
+        long time_constant_ms = -1;
+        const int count = sscanf(line, " %*c %ld %ld", &seconds, &time_constant_ms);
+        const bool time_constant_ok = count == 1 ||
+          (count == 2 && time_constant_ms >= 0 && time_constant_ms <= ATTITUDE_TIME_CONSTANT_MAX_MS);
+        if (count >= 1 && seconds >= 1 && seconds <= IMU_STATS_MAX_S && time_constant_ok) {
+          // 測定の中の w で警告の入り切りが変わっていたら、始める前の状態に戻して抜ける
+          const bool warning_before = sound != nullptr && sound->status().warning_on;
+          bringup::RunAttitude(power.bus(), static_cast<int>(seconds),
+            count == 2 ? static_cast<float>(time_constant_ms) * 0.001f : -1.0f, OnImuKey);
+          if (sound != nullptr && sound->status().warning_on != warning_before) {
+            sound->SetWarning(warning_before);
+          }
+          return;
+        }
+        break;
+      }
     case 'u':
       if (n == 2 && arg >= 1 && arg <= 2) {
         printf("ui %ld: %s\n", arg, esp_err_to_name(StartUi(arg == 2)));

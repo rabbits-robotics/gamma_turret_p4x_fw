@@ -75,7 +75,6 @@ constexpr uint32_t CONSECUTIVE_ERROR_LIMIT = 100;  // I2C のエラーがこれ�
 // I2C の転送のタイムアウト。FreeRTOS の tick が 10 ms なので、10 ms 未満にすると 0 tick になり、転送が必ず失敗する
 constexpr int XFER_TIMEOUT_MS = 20;
 constexpr uint32_t TASK_STACK = 8192;  // I2C が失敗すると、ドライバがこのタスクの中で ESP_LOGE を呼ぶ
-constexpr const char * I2C_LOG_TAG = "i2c.master";
 constexpr UBaseType_t TASK_PRIORITY = 10;  // コンソール（main タスク、優先度 1）より高くする
 
 struct RawSample
@@ -104,9 +103,9 @@ struct Stats
   double block_acc[AXES] = {};
   uint32_t block_count = 0;
   double block_sum[AXES] = {};
+  double block_sum_sq[AXES] = {};
   bool temp_valid = false;  // 読み終わったあとに 1 回だけ読む（1 kHz の読み出しの時間を変えない）
   int16_t temp_raw = 0;
-  double block_sum_sq[AXES] = {};
 };
 
 struct Session
@@ -184,19 +183,6 @@ bool Configure(i2c_master_dev_handle_t dev)
     printf("\n");
   }
   return true;
-}
-
-// USB コンソールに来ているキーを 1 つ返す。来ていなければ 0（ブロックしない）。改行は無視する
-// （CRLF で送られた行の LF が、コマンドを読んだあとに残っている）
-char PollKey()
-{
-  uint8_t b = 0;
-  while (usb_serial_jtag_read_bytes(&b, 1, 0) > 0) {
-    if (b != '\r' && b != '\n') {
-      return static_cast<char>(b);
-    }
-  }
-  return 0;
 }
 
 void OnTimer(void * arg)
@@ -340,11 +326,6 @@ bool Run(i2c_master_bus_handle_t bus, int seconds, Session & s)
     } else {
       printf("reading IMU at 1 kHz for %d s ...\n", seconds);
       fflush(stdout);
-      uint8_t temp[2] = {};
-      if (ReadRegs(s.dev, REG_OUT_TEMP_L, temp, sizeof(temp))) {
-        s.stats.temp_raw = static_cast<int16_t>(static_cast<uint16_t>(temp[0]) | (static_cast<uint16_t>(temp[1]) << 8));
-        s.stats.temp_valid = true;
-      }
       // 読んでいる間は何も出さない（I2C ドライバのエラーのログも止める）。キーが来たら止める（on_key が受け取ったキーを除く）
       const esp_log_level_t log_level = esp_log_level_get(I2C_LOG_TAG);
       esp_log_level_set(I2C_LOG_TAG, ESP_LOG_NONE);
@@ -359,6 +340,11 @@ bool Run(i2c_master_bus_handle_t bus, int seconds, Session & s)
       esp_timer_delete(timer);
       vTaskDelete(s.task);
       esp_log_level_set(I2C_LOG_TAG, log_level);
+      uint8_t temp[2] = {};
+      if (ReadRegs(s.dev, REG_OUT_TEMP_L, temp, sizeof(temp))) {
+        s.stats.temp_raw = static_cast<int16_t>(static_cast<uint16_t>(temp[0]) | (static_cast<uint16_t>(temp[1]) << 8));
+        s.stats.temp_valid = true;
+      }
       started = true;
     }
   }
@@ -398,9 +384,6 @@ void PrintStats(const Stats & stats)
   printf("I,no_new_data,%lu\n", static_cast<unsigned long>(stats.no_new_data));
   if (stats.period_count > 0) {
     printf("I,period_us(mean/min/max),%.1f,%lld,%lld\n", stats.period_sum / stats.period_count,
-  if (stats.temp_valid) {
-    printf("I,temp_c,%.2f\n", static_cast<double>(stats.temp_raw) / TEMP_LSB_PER_DEG_C + TEMP_OFFSET_DEG_C);
-  }
       static_cast<long long>(stats.period_min), static_cast<long long>(stats.period_max));
   }
   printf("I,period_off_by_over_200us,%lu\n", static_cast<unsigned long>(stats.period_off));
@@ -415,9 +398,23 @@ void PrintStats(const Stats & stats)
       StdDev(stats.sum[i], stats.sum_sq[i], stats.reads) * scale,
       StdDev(stats.block_sum[i], stats.block_sum_sq[i], stats.block_count) * scale);
   }
+  if (stats.temp_valid) {
+    printf("I,temp_c,%.2f\n", static_cast<double>(stats.temp_raw) / TEMP_LSB_PER_DEG_C + TEMP_OFFSET_DEG_C);
+  }
 }
 
 }  // namespace
+
+char PollKey()
+{
+  uint8_t b = 0;
+  while (usb_serial_jtag_read_bytes(&b, 1, 0) > 0) {
+    if (b != '\r' && b != '\n') {
+      return static_cast<char>(b);
+    }
+  }
+  return 0;
+}
 
 void SetImuConfig(uint8_t ctrl1_xl, uint8_t ctrl2_g, const uint8_t * extra, int extra_pairs)
 {

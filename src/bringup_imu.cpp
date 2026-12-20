@@ -28,6 +28,7 @@ constexpr uint8_t REG_CTRL1_XL = 0x10;
 constexpr uint8_t REG_CTRL2_G = 0x11;
 constexpr uint8_t REG_CTRL3_C = 0x12;
 constexpr uint8_t REG_STATUS = 0x1E;
+constexpr uint8_t REG_OUT_TEMP_L = 0x20;  // ここから 2 バイトが温度（下位が先、2 の補数）
 constexpr uint8_t REG_OUTX_L_G = 0x22;  // ここから 12 バイトが、ジャイロ X、Y、Z、加速度 X、Y、Z（下位が先）
 
 constexpr uint8_t WHO_AM_I_VALUE = 0x6A;
@@ -57,6 +58,9 @@ constexpr uint8_t STATUS_GDA = 0x02;      // ジャイロの新しいデータ�
 
 constexpr float GYRO_DPS_PER_LSB = 0.070f;    // ±2000 dps のとき 70 mdps/LSB
 constexpr float ACCEL_G_PER_LSB = 0.000244f;  // ±8 g のとき 0.244 mg/LSB
+// 温度は 256 LSB/℃ で、0 が 25 ℃（ST のドライバ lsm6ds3tr-c-pid の lsm6ds3tr_c_from_lsb_to_celsius）
+constexpr float TEMP_LSB_PER_DEG_C = 256.0f;
+constexpr float TEMP_OFFSET_DEG_C = 25.0f;
 
 constexpr int AXES = 6;
 constexpr const char * AXIS_NAMES[AXES] = {"gx_dps", "gy_dps", "gz_dps", "ax_g", "ay_g", "az_g"};
@@ -100,6 +104,8 @@ struct Stats
   double block_acc[AXES] = {};
   uint32_t block_count = 0;
   double block_sum[AXES] = {};
+  bool temp_valid = false;  // 読み終わったあとに 1 回だけ読む（1 kHz の読み出しの時間を変えない）
+  int16_t temp_raw = 0;
   double block_sum_sq[AXES] = {};
 };
 
@@ -334,6 +340,11 @@ bool Run(i2c_master_bus_handle_t bus, int seconds, Session & s)
     } else {
       printf("reading IMU at 1 kHz for %d s ...\n", seconds);
       fflush(stdout);
+      uint8_t temp[2] = {};
+      if (ReadRegs(s.dev, REG_OUT_TEMP_L, temp, sizeof(temp))) {
+        s.stats.temp_raw = static_cast<int16_t>(static_cast<uint16_t>(temp[0]) | (static_cast<uint16_t>(temp[1]) << 8));
+        s.stats.temp_valid = true;
+      }
       // 読んでいる間は何も出さない（I2C ドライバのエラーのログも止める）。キーが来たら止める（on_key が受け取ったキーを除く）
       const esp_log_level_t log_level = esp_log_level_get(I2C_LOG_TAG);
       esp_log_level_set(I2C_LOG_TAG, ESP_LOG_NONE);
@@ -387,6 +398,9 @@ void PrintStats(const Stats & stats)
   printf("I,no_new_data,%lu\n", static_cast<unsigned long>(stats.no_new_data));
   if (stats.period_count > 0) {
     printf("I,period_us(mean/min/max),%.1f,%lld,%lld\n", stats.period_sum / stats.period_count,
+  if (stats.temp_valid) {
+    printf("I,temp_c,%.2f\n", static_cast<double>(stats.temp_raw) / TEMP_LSB_PER_DEG_C + TEMP_OFFSET_DEG_C);
+  }
       static_cast<long long>(stats.period_min), static_cast<long long>(stats.period_max));
   }
   printf("I,period_off_by_over_200us,%lu\n", static_cast<unsigned long>(stats.period_off));

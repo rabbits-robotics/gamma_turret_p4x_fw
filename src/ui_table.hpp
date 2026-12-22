@@ -1,7 +1,7 @@
 // このファームウェアでの操作画面の設定値。画面の口を、電源、音、画面、基板のピンにつなぐ
 //
 // 名札のロゴは assets/logo_58x58.argb8888（ARGB8888、58 × 58）。ビルドでファームウェアに埋め込まれる。
-// 画面のコード（ui*.cpp、touch.cpp）は、電源、音、基板のピンを参照しない。参照するのは、このファイルだけにする。
+// 画面のコード（ui*.cpp）は、電源、音、基板のピンを参照しない。参照するのは、このファイルだけにする。
 #ifndef GAMMA_TURRET_P4X_FW__UI_TABLE_HPP_
 #define GAMMA_TURRET_P4X_FW__UI_TABLE_HPP_
 
@@ -16,7 +16,7 @@
 
 #include <rabcl_esp32/sound_player.hpp>
 #include <rabcl_m5/corep4x/board_power.hpp>
-#include <rabcl_m5/corep4x/pins.hpp>
+#include <rabcl_m5/corep4x/touch.hpp>
 
 #include "display.hpp"
 #include "home_data.hpp"
@@ -93,15 +93,7 @@ inline UiConfig MakeUiConfig(
         vTaskDelay(pdMS_TO_TICKS(UI_PANEL_POLL_MS));
       }
     };
-  config.touch.bus = power.bus();
-  config.touch.i2c_addr = rabcl_m5::corep4x::TOUCH_I2C_ADDR;
-  config.touch.i2c_hz = rabcl_m5::corep4x::TOUCH_I2C_HZ;
-  config.touch.int_pin = rabcl_m5::corep4x::TOUCH_INT_PIN;
-  config.touch.x_max = rabcl_m5::corep4x::LCD_H_RES;
-  config.touch.y_max = rabcl_m5::corep4x::LCD_V_RES;
-  config.touch.reset_low_ms = rabcl_m5::corep4x::TOUCH_RESET_LOW_MS;
-  config.touch.reset_settle_ms = rabcl_m5::corep4x::TOUCH_RESET_SETTLE_MS;
-  config.touch.set_reset = [&power](bool asserted) {return power.SetTouchReset(asserted);};
+  config.touch = rabcl_m5::corep4x::MakeTouchConfig(power);
   config.logo_argb8888 = UI_LOGO_START;
   return config;
 }

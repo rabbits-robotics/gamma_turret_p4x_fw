@@ -62,7 +62,7 @@ CoreP4X の中のピンと I2C アドレスは、rabcl_m5 の `include/rabcl_m5/
 | [lvgl/lvgl](https://components.espressif.com/components/lvgl/lvgl) | 9.5.0 | ESP-IDF のコンポーネント管理がビルド時に取得する。画面の文字は、LVGL に入っているフォント（Montserrat の 10 / 12 / 14 / 16 / 20 / 26 px）を使う |
 | [espressif/esp_lvgl_port](https://components.espressif.com/components/espressif/esp_lvgl_port) | 2.7.2 以上の 2.x | ESP-IDF のコンポーネント管理がビルド時に取得する |
 | [espressif/esp_lcd_touch](https://components.espressif.com/components/espressif/esp_lcd_touch) | 1.1.0 以上の 1.x | ESP-IDF のコンポーネント管理がビルド時に取得する |
-| esp_lcd_touch_cst3xx | 版の表記なし | `components/esp_lcd_touch_cst3xx` に写しを置いている。CoreP4X の出荷時ファームウェアに同梱されているもの（Apache-2.0）。タッチの IC のファームウェアを書き換える部分（`cst3530_update/`）は写していない。部品の登録所には無い |
+| esp_lcd_touch_cst3xx | 版の表記なし | `rabcl_m5` の中に写しがある（`components/rabcl_m5/third_party/esp_lcd_touch_cst3xx`）。CoreP4X の出荷時ファームウェアに同梱されているもの（Apache-2.0）。タッチの IC のファームウェアを書き換える部分（`cst3530_update/`）は写していない。部品の登録所には無い |
 
 ```bash
 git submodule update --init --recursive
@@ -206,7 +206,7 @@ pio run -e bringup_test --target upload --upload-port <ポート>
 - IO エキスパンダの初期化だけは、応答するまでやり直す（上限 1 秒）。電源を入れた直後は I2C に応答しないことがあり、ここが通らないと M5-Bus の 3.3V が入らないため
 - ジャイロは、ローパスフィルタを入れて使う。出力レート 1.66 kHz でフィルタを入れないと、高い周波数のノイズがそのまま乗るため
 - 電源 IC と IO エキスパンダは、M5Stack の公式ライブラリで扱う。出荷時ファームウェアと同じもので、実機で動くことが分かっているため
-- CoreP4X のピンの表と電源の初期化は、共通ライブラリの rabcl_m5 に置く。M5Stack の公式ライブラリも、rabcl_m5 が版を固定して持つ。このリポジトリに置くのは、ベース基板の側のピン（`src/board.hpp`）と、つなぎ込みだけ。CoreP4X を使うほかのファームウェアからも、同じ形で使えるようにするため
+- CoreP4X のピンの表、電源の初期化、タッチのリセットとドライバを作る所は、共通ライブラリの rabcl_m5 に置く。M5Stack の公式ライブラリも、rabcl_m5 が版を固定して持つ。このリポジトリに置くのは、ベース基板の側のピン（`src/board.hpp`）と、つなぎ込みだけ。CoreP4X を使うほかのファームウェアからも、同じ形で使えるようにするため
 - IMU は、ESP-IDF 標準の I2C ドライバで直接読む。1 kHz の読み出しに、ほかのライブラリを挟まないため
 - 姿勢は、ジャイロと加速度の相補フィルタで推定する。センサの中で姿勢を計算しない IMU なので、ファームウェアの側で持つ。軽く、調整するのが時定数 1 つで済むため
 - センサの換算と初期化の手順、軸の対応、姿勢の推定は、共通ライブラリの rabcl に置く。このリポジトリに置くのは、I2C の読み書き、1 kHz のタスク（`src/imu_task.cpp`）、機体への付け方で決まる値（`src/robot.hpp`）だけ。マイコンに依らない部分を、PC の上のテストで確かめるため
@@ -235,7 +235,7 @@ pio run -e bringup_test --target upload --upload-port <ポート>
 - 保存してある設定は、`app_main` の中で、操作画面を始める前に読む。制御が値を読み始める時点を、画面の都合で遅らせないため（読むのにかかるのは約 10 ms）
 - 設定の保存は、`HOME` の確認の `YES` のときだけ、変わった値だけを書く。フラッシュへの書き込みを減らすため。値は、小数の桁ぶん 10 倍した整数で保存する。小数の誤差を持ち込まず、刻みを変えても保存した値の意味が変わらないようにするため
 - 最適化は、速さを優先する設定（`-O2`）にしている。CoreP4X の出荷時ファームウェアと同じ設定
-- 操作画面のコード（`src/ui*.hpp/.cpp`、`src/touch.hpp/.cpp`、`src/settings.hpp/.cpp`、`src/robot_*.hpp/.cpp`）は、電源、音、ピンの表を参照しない。それらを操作画面につなぐのは、`src/ui_table.hpp` だけ。制御とは、関数の口（`UiConfig`）とホームに出す値（`HomeData`）でつなぐ
+- 操作画面のコード（`src/ui*.hpp/.cpp`、`src/settings.hpp/.cpp`、`src/robot_*.hpp/.cpp`）は、電源、音、ピンの表を参照しない。それらを操作画面につなぐのは、`src/ui_table.hpp` だけ。制御とは、関数の口（`UiConfig`）とホームに出す値（`HomeData`）でつなぐ
 
 ## ライセンス
 

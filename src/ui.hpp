@@ -17,10 +17,10 @@
 #include <freertos/task.h>
 
 #include <lvgl.h>
+#include <rabcl_m5/corep4x/touch.hpp>
 
 #include "home_data.hpp"
 #include "settings.hpp"
-#include "touch.hpp"
 #include "ui_flow.hpp"
 #include "ui_port.hpp"
 
@@ -48,7 +48,7 @@ struct UiConfig
   // 画面が使えるようになるまで待って、パネルを受け取る。失敗なら nullptr。
   // shown_us には、ロゴを出した時刻（esp_timer_get_time）を入れる
   std::function<esp_lcd_panel_handle_t(int64_t & shown_us)> take_panel;
-  TouchConfig touch;
+  rabcl_m5::corep4x::TouchConfig touch;
   const uint8_t * logo_argb8888 = nullptr;   // 名札のロゴ。58 × 58
   uint32_t logo_min_ms = 1500;               // 起動のロゴを出しておく最短の時間
 };
@@ -96,7 +96,7 @@ private:
   UiConfig config_;
   Settings & settings_;
   UiFlow flow_;
-  Touch touch_;
+  rabcl_m5::corep4x::Touch touch_;
   UiPort port_;
   TaskHandle_t task_ = nullptr;
 

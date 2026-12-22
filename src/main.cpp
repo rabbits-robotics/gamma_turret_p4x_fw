@@ -11,9 +11,9 @@
 #include <freertos/task.h>
 
 #include <rabcl_esp32/sound_player.hpp>
+#include <rabcl_m5/corep4x/board_power.hpp>
+#include <rabcl_m5/corep4x/pins.hpp>
 
-#include "board.hpp"
-#include "board_power.hpp"
 #include "display.hpp"
 #include "display_table.hpp"
 #include "home_data.hpp"
@@ -36,8 +36,8 @@ constexpr const char * TAG = "main";
 
 extern "C" void app_main(void)
 {
-  static BoardPower power;
-  const BoardPowerReport report = power.Init();
+  static rabcl_m5::corep4x::BoardPower power;
+  const rabcl_m5::corep4x::BoardPowerReport report = power.Init();
   ESP_LOGI(TAG, "board power: i2c=%d ioe1=%d (attempts %lu) pm1=%d mode_before=0x%04X output_before=0x%04X",
     static_cast<int>(report.i2c_err), report.ioe1_err, static_cast<unsigned long>(report.ioe1_attempts),
     report.pm1_err,
@@ -49,8 +49,8 @@ extern "C" void app_main(void)
   static ImuStore imu_store;
   ImuTaskConfig imu_config;
   imu_config.bus = power.bus();
-  imu_config.i2c_addr = board::IMU_I2C_ADDR;
-  imu_config.i2c_hz = board::IMU_I2C_HZ;
+  imu_config.i2c_addr = rabcl_m5::corep4x::IMU_I2C_ADDR;
+  imu_config.i2c_hz = rabcl_m5::corep4x::IMU_I2C_HZ;
   imu_config.axis_map = robot::IMU_AXIS_MAP;
   imu_config.time_constant_s = robot::IMU_TIME_CONSTANT_S;
   static ImuTask imu_task(imu_config, imu_store);

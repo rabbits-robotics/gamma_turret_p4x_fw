@@ -1,12 +1,9 @@
-[submodule "components/M5PM1"]
-	path = components/M5PM1
-	url = https://github.com/m5stack/M5PM1.git
-[submodule "components/M5IOE1"]
-	path = components/M5IOE1
-	url = https://github.com/m5stack/M5IOE1.git
 [submodule "components/rabcl_esp32"]
 	path = components/rabcl_esp32
 	url = https://github.com/rabbits-robotics/rabcl_esp32.git
 [submodule "components/rabcl"]
 	path = components/rabcl
 	url = https://github.com/rabbits-robotics/rabcl.git
+[submodule "components/rabcl_m5"]
+	path = components/rabcl_m5
+	url = https://github.com/rabbits-robotics/rabcl_m5.git

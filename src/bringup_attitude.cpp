@@ -9,7 +9,8 @@
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 
-#include "board.hpp"
+#include <rabcl_m5/corep4x/pins.hpp>
+
 #include "bringup_imu.hpp"
 #include "imu_store.hpp"
 #include "imu_task.hpp"
@@ -52,8 +53,8 @@ void RunAttitude(i2c_master_bus_handle_t bus, int seconds, float time_constant_s
   }
   ImuTaskConfig config;
   config.bus = bus;
-  config.i2c_addr = board::IMU_I2C_ADDR;
-  config.i2c_hz = board::IMU_I2C_HZ;
+  config.i2c_addr = rabcl_m5::corep4x::IMU_I2C_ADDR;
+  config.i2c_hz = rabcl_m5::corep4x::IMU_I2C_HZ;
   config.axis_map = robot::IMU_AXIS_MAP;
   config.time_constant_s = time_constant_s < 0.0f ? robot::IMU_TIME_CONSTANT_S : time_constant_s;
 

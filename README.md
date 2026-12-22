@@ -31,7 +31,7 @@ gamma_turret_p4x 基板（M5Stack CoreP4X / ESP32-P4 を載せるベース基板
 | PC | USB-Serial-JTAG | コンソール。側面の USB-C |
 | G39 | GPIO | M5-Bus の 21 番。立ち上げ確認アプリが、起動の目印として High にする |
 
-ピンと I2C アドレスは `src/board.hpp` が正。
+CoreP4X の中のピンと I2C アドレスは、rabcl_m5 の `include/rabcl_m5/corep4x/pins.hpp` が正。ベース基板の側のピンは `src/board.hpp` が正。
 
 ### CAN ID 一覧
 
@@ -50,10 +50,11 @@ gamma_turret_p4x 基板（M5Stack CoreP4X / ESP32-P4 を載せるベース基板
 
 | ライブラリ | バージョン | 参照方法 |
 |---|---|---|
-| [M5PM1](https://github.com/m5stack/M5PM1) | 1.0.7 | git submodule |
-| [M5IOE1](https://github.com/m5stack/M5IOE1) | 1.0.9 | git submodule |
 | [rabcl](https://github.com/rabbits-robotics/rabcl) | - | git submodule |
 | [rabcl_esp32](https://github.com/rabbits-robotics/rabcl_esp32) | - | git submodule |
+| [rabcl_m5](https://github.com/rabbits-robotics/rabcl_m5) | - | git submodule |
+| [M5PM1](https://github.com/m5stack/M5PM1) | 1.0.7 | `rabcl_m5` の中の git submodule（`components/rabcl_m5/third_party/`） |
+| [M5IOE1](https://github.com/m5stack/M5IOE1) | 1.0.9 | `rabcl_m5` の中の git submodule（`components/rabcl_m5/third_party/`） |
 | [espressif/i2c_bus](https://components.espressif.com/components/espressif/i2c_bus) | 固定していない（1.x） | ESP-IDF のコンポーネント管理がビルド時に取得する |
 | [espressif/esp_codec_dev](https://components.espressif.com/components/espressif/esp_codec_dev) | 1.5.10 以上の 1.x | ESP-IDF のコンポーネント管理がビルド時に取得する（`rabcl_esp32` が使う） |
 | [espressif/cmake_utilities](https://components.espressif.com/components/espressif/cmake_utilities) | 固定していない | ESP-IDF のコンポーネント管理がビルド時に取得する（`esp_lcd_st7102` が使う） |
@@ -64,7 +65,7 @@ gamma_turret_p4x 基板（M5Stack CoreP4X / ESP32-P4 を載せるベース基板
 | esp_lcd_touch_cst3xx | 版の表記なし | `components/esp_lcd_touch_cst3xx` に写しを置いている。CoreP4X の出荷時ファームウェアに同梱されているもの（Apache-2.0）。タッチの IC のファームウェアを書き換える部分（`cst3530_update/`）は写していない。部品の登録所には無い |
 
 ```bash
-git submodule update --init
+git submodule update --init --recursive
 ```
 
 ## 開発環境
@@ -205,6 +206,7 @@ pio run -e bringup_test --target upload --upload-port <ポート>
 - IO エキスパンダの初期化だけは、応答するまでやり直す（上限 1 秒）。電源を入れた直後は I2C に応答しないことがあり、ここが通らないと M5-Bus の 3.3V が入らないため
 - ジャイロは、ローパスフィルタを入れて使う。出力レート 1.66 kHz でフィルタを入れないと、高い周波数のノイズがそのまま乗るため
 - 電源 IC と IO エキスパンダは、M5Stack の公式ライブラリで扱う。出荷時ファームウェアと同じもので、実機で動くことが分かっているため
+- CoreP4X のピンの表と電源の初期化は、共通ライブラリの rabcl_m5 に置く。M5Stack の公式ライブラリも、rabcl_m5 が版を固定して持つ。このリポジトリに置くのは、ベース基板の側のピン（`src/board.hpp`）と、つなぎ込みだけ。CoreP4X を使うほかのファームウェアからも、同じ形で使えるようにするため
 - IMU は、ESP-IDF 標準の I2C ドライバで直接読む。1 kHz の読み出しに、ほかのライブラリを挟まないため
 - 姿勢は、ジャイロと加速度の相補フィルタで推定する。センサの中で姿勢を計算しない IMU なので、ファームウェアの側で持つ。軽く、調整するのが時定数 1 つで済むため
 - センサの換算と初期化の手順、軸の対応、姿勢の推定は、共通ライブラリの rabcl に置く。このリポジトリに置くのは、I2C の読み書き、1 kHz のタスク（`src/imu_task.cpp`）、機体への付け方で決まる値（`src/robot.hpp`）だけ。マイコンに依らない部分を、PC の上のテストで確かめるため

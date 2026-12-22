@@ -14,7 +14,7 @@
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 
-#include "board.hpp"
+#include <rabcl_m5/corep4x/pins.hpp>
 
 namespace bringup
 {
@@ -284,8 +284,8 @@ bool Run(i2c_master_bus_handle_t bus, int seconds, Session & s)
   }
   i2c_device_config_t dev_config = {};
   dev_config.dev_addr_length = I2C_ADDR_BIT_LEN_7;
-  dev_config.device_address = board::IMU_I2C_ADDR;
-  dev_config.scl_speed_hz = board::IMU_I2C_HZ;
+  dev_config.device_address = rabcl_m5::corep4x::IMU_I2C_ADDR;
+  dev_config.scl_speed_hz = rabcl_m5::corep4x::IMU_I2C_HZ;
   if (i2c_master_bus_add_device(bus, &dev_config, &s.dev) != ESP_OK) {
     printf("IMU: failed to add I2C device\n");
     return false;
@@ -296,7 +296,7 @@ bool Run(i2c_master_bus_handle_t bus, int seconds, Session & s)
   const bool responded = ReadRegs(s.dev, REG_WHO_AM_I, &who, 1);
   const bool identified = responded && who == WHO_AM_I_VALUE;  // 合わない相手には何も書かない
   if (!responded) {
-    printf("IMU: no response at 0x%02X\n", static_cast<unsigned>(board::IMU_I2C_ADDR));
+    printf("IMU: no response at 0x%02X\n", static_cast<unsigned>(rabcl_m5::corep4x::IMU_I2C_ADDR));
   } else if (!identified) {
     printf("IMU: WHO_AM_I is 0x%02X (expected 0x%02X)\n", static_cast<unsigned>(who),
       static_cast<unsigned>(WHO_AM_I_VALUE));

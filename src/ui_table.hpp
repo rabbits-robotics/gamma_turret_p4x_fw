@@ -15,9 +15,9 @@
 #include <freertos/task.h>
 
 #include <rabcl_esp32/sound_player.hpp>
+#include <rabcl_m5/corep4x/board_power.hpp>
+#include <rabcl_m5/corep4x/pins.hpp>
 
-#include "board.hpp"
-#include "board_power.hpp"
 #include "display.hpp"
 #include "home_data.hpp"
 #include "settings.hpp"
@@ -47,7 +47,7 @@ inline void LoadSettings(Settings & settings)
 // power、sound、display は、Ui より長く生きていること。
 // read_home は、ホームに出す値を埋める関数（制御を移すまでは、何もしない関数を渡す）
 inline UiConfig MakeUiConfig(
-  BoardPower & power, rabcl_esp32::SoundPlayer & sound, Display & display, std::function<void(HomeData &)> read_home)
+  rabcl_m5::corep4x::BoardPower & power, rabcl_esp32::SoundPlayer & sound, Display & display, std::function<void(HomeData &)> read_home)
 {
   UiConfig config;
   config.read_home = std::move(read_home);
@@ -94,13 +94,13 @@ inline UiConfig MakeUiConfig(
       }
     };
   config.touch.bus = power.bus();
-  config.touch.i2c_addr = board::TOUCH_I2C_ADDR;
-  config.touch.i2c_hz = board::TOUCH_I2C_HZ;
-  config.touch.int_pin = board::TOUCH_INT_PIN;
-  config.touch.x_max = board::LCD_H_RES;
-  config.touch.y_max = board::LCD_V_RES;
-  config.touch.reset_low_ms = board::TOUCH_RESET_LOW_MS;
-  config.touch.reset_settle_ms = board::TOUCH_RESET_SETTLE_MS;
+  config.touch.i2c_addr = rabcl_m5::corep4x::TOUCH_I2C_ADDR;
+  config.touch.i2c_hz = rabcl_m5::corep4x::TOUCH_I2C_HZ;
+  config.touch.int_pin = rabcl_m5::corep4x::TOUCH_INT_PIN;
+  config.touch.x_max = rabcl_m5::corep4x::LCD_H_RES;
+  config.touch.y_max = rabcl_m5::corep4x::LCD_V_RES;
+  config.touch.reset_low_ms = rabcl_m5::corep4x::TOUCH_RESET_LOW_MS;
+  config.touch.reset_settle_ms = rabcl_m5::corep4x::TOUCH_RESET_SETTLE_MS;
   config.touch.set_reset = [&power](bool asserted) {return power.SetTouchReset(asserted);};
   config.logo_argb8888 = UI_LOGO_START;
   return config;

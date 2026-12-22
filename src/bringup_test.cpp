@@ -30,9 +30,10 @@
 #include <strings.h>
 
 #include <rabcl_esp32/sound_player.hpp>
+#include <rabcl_m5/corep4x/board_power.hpp>
+#include <rabcl_m5/corep4x/pins.hpp>
 
 #include "board.hpp"
-#include "board_power.hpp"
 #include "bringup_attitude.hpp"
 #include "bringup_imu.hpp"
 #include "demo_home.hpp"
@@ -67,7 +68,7 @@ struct BootRecord
   uint32_t chip_revision;     // esp_chip_info の revision（300 = v3.0、301 = v3.1）
   int64_t rtc_us_at_entry;    // app_main の入口での esp_rtc_get_time_us()
   int64_t timer_us_at_entry;  // app_main の入口での esp_timer_get_time()
-  BoardPowerReport power;
+  rabcl_m5::corep4x::BoardPowerReport power;
   int32_t vin_mv;             // M5PM1::readVin。読めなければ -1
   int32_t v5inout_mv;         // M5PM1::read5VInOut。読めなければ -1
   int32_t power_source;       // M5PM1::getPowerSource。読めなければ -1
@@ -75,7 +76,7 @@ struct BootRecord
   int32_t wake_source;        // M5PM1::getWakeSource（bit1 入力の挿入、bit2 電源ボタン、bit6 5V の入出力の挿入）。読めなければ -1
 };
 
-BoardPower power;
+rabcl_m5::corep4x::BoardPower power;
 rabcl_esp32::SoundPlayer * sound = nullptr;  // app_main で作る。作れなければ nullptr のまま
 Display * display = nullptr;    // app_main で作る。作れなければ nullptr のまま
 const uint8_t * boot_image = nullptr;  // 起動の絵。無ければ nullptr
@@ -414,8 +415,8 @@ esp_err_t ShowTestPattern(long id)
   constexpr uint16_t BAR_COLORS[] = {0xF800, 0x07E0, 0x001F, 0xFFFF, 0x0000};
   constexpr size_t BAR_COUNT = sizeof(BAR_COLORS) / sizeof(BAR_COLORS[0]);
   constexpr size_t MARK_SIZE = 48;
-  const size_t width = board::LCD_H_RES;
-  const size_t height = board::LCD_V_RES;
+  const size_t width = rabcl_m5::corep4x::LCD_H_RES;
+  const size_t height = rabcl_m5::corep4x::LCD_V_RES;
   const size_t bar_width = width / BAR_COUNT;
   uint16_t * pixels = static_cast<uint16_t *>(
     heap_caps_malloc(width * height * sizeof(uint16_t), MALLOC_CAP_SPIRAM));
@@ -527,7 +528,7 @@ void PrintHelp()
     "  t <0-3>    LCD test picture (0: boot image, 1: color bars, 2: white, 3: black; not after u)\n"
     "  u <1-2>    start the UI (home). 1 = no data, 2 = demo values. the picture commands stop working\n"
     "  h          this help\n",
-    BoardPowerReport::NOT_RUN, IMU_STATS_MAX_S, IMU_RAW_MAX_S, IMU_STATS_MAX_S, ATTITUDE_TIME_CONSTANT_MAX_MS);
+    rabcl_m5::corep4x::BoardPowerReport::NOT_RUN, IMU_STATS_MAX_S, IMU_RAW_MAX_S, IMU_STATS_MAX_S, ATTITUDE_TIME_CONSTANT_MAX_MS);
 }
 
 void Dispatch(const char * line)
@@ -750,7 +751,7 @@ extern "C" void app_main(void)
   static Display screen(display_config);
   if (screen.Start() == ESP_OK) {
     display = &screen;
-    if (display_config.boot_image_bytes == static_cast<size_t>(board::LCD_H_RES) * board::LCD_V_RES * 2) {
+    if (display_config.boot_image_bytes == static_cast<size_t>(rabcl_m5::corep4x::LCD_H_RES) * rabcl_m5::corep4x::LCD_V_RES * 2) {
       boot_image = display_config.boot_image;
     }
   }

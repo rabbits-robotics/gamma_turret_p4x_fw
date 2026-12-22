@@ -8,9 +8,9 @@
 #include <cstdint>
 
 #include <rabcl_esp32/sound_player.hpp>
+#include <rabcl_m5/corep4x/board_power.hpp>
+#include <rabcl_m5/corep4x/pins.hpp>
 
-#include "board.hpp"
-#include "board_power.hpp"
 
 enum class Sound : uint8_t
 {
@@ -69,22 +69,22 @@ inline bool PlaySound(rabcl_esp32::SoundPlayer & player, Sound sound)
 }
 
 // CoreP4X のピンと電源を、SoundPlayer の設定にまとめる。power は、SoundPlayer より長く生きていること
-inline rabcl_esp32::SoundPlayerConfig MakeSoundPlayerConfig(BoardPower & power)
+inline rabcl_esp32::SoundPlayerConfig MakeSoundPlayerConfig(rabcl_m5::corep4x::BoardPower & power)
 {
   rabcl_esp32::SoundPlayerConfig config;
   config.audio.i2c_bus = power.bus();
-  config.audio.i2c_addr = board::CODEC_I2C_ADDR;
-  config.audio.mclk = board::I2S_MCLK_PIN;
-  config.audio.bclk = board::I2S_BCLK_PIN;
-  config.audio.ws = board::I2S_WS_PIN;
-  config.audio.dout = board::I2S_DOUT_PIN;
+  config.audio.i2c_addr = rabcl_m5::corep4x::CODEC_I2C_ADDR;
+  config.audio.mclk = rabcl_m5::corep4x::I2S_MCLK_PIN;
+  config.audio.bclk = rabcl_m5::corep4x::I2S_BCLK_PIN;
+  config.audio.ws = rabcl_m5::corep4x::I2S_WS_PIN;
+  config.audio.dout = rabcl_m5::corep4x::I2S_DOUT_PIN;
   config.audio.volume_percent = DEFAULT_VOLUME_PERCENT;
-  config.sd.host = board::SD_SPI_HOST;
-  config.sd.cs = board::SD_SPI_CS_PIN;
-  config.sd.mosi = board::SD_SPI_MOSI_PIN;
-  config.sd.miso = board::SD_SPI_MISO_PIN;
-  config.sd.clk = board::SD_SPI_CLK_PIN;
-  config.sd.max_freq_khz = board::SD_SPI_MAX_KHZ;
+  config.sd.host = rabcl_m5::corep4x::SD_SPI_HOST;
+  config.sd.cs = rabcl_m5::corep4x::SD_SPI_CS_PIN;
+  config.sd.mosi = rabcl_m5::corep4x::SD_SPI_MOSI_PIN;
+  config.sd.miso = rabcl_m5::corep4x::SD_SPI_MISO_PIN;
+  config.sd.clk = rabcl_m5::corep4x::SD_SPI_CLK_PIN;
+  config.sd.max_freq_khz = rabcl_m5::corep4x::SD_SPI_MAX_KHZ;
   config.sound_dir = SOUND_DIR;
   config.warning_file = WARNING_FILE;
   config.set_amp = [&power](bool on) {return power.SetSpeakerAmp(on);};

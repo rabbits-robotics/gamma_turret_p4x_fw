@@ -16,9 +16,9 @@
 
 #include <rabcl_esp32/sound_player.hpp>
 #include <rabcl_m5/corep4x/board_power.hpp>
+#include <rabcl_m5/corep4x/display.hpp>
 #include <rabcl_m5/corep4x/touch.hpp>
 
-#include "display.hpp"
 #include "home_data.hpp"
 #include "settings.hpp"
 #include "sound_table.hpp"
@@ -47,7 +47,7 @@ inline void LoadSettings(Settings & settings)
 // power、sound、display は、Ui より長く生きていること。
 // read_home は、ホームに出す値を埋める関数（制御を移すまでは、何もしない関数を渡す）
 inline UiConfig MakeUiConfig(
-  rabcl_m5::corep4x::BoardPower & power, rabcl_esp32::SoundPlayer & sound, Display & display, std::function<void(HomeData &)> read_home)
+  rabcl_m5::corep4x::BoardPower & power, rabcl_esp32::SoundPlayer & sound, rabcl_m5::corep4x::Display & display, std::function<void(HomeData &)> read_home)
 {
   UiConfig config;
   config.read_home = std::move(read_home);
@@ -82,7 +82,7 @@ inline UiConfig MakeUiConfig(
     };
   config.take_panel = [&display](int64_t & shown_us) -> esp_lcd_panel_handle_t {
       while (true) {
-        const DisplayStatus status = display.status();
+        const rabcl_m5::corep4x::DisplayStatus status = display.status();
         if (status.ok) {
           shown_us = status.shown_us;
           return display.TakePanel();

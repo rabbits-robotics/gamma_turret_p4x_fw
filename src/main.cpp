@@ -12,9 +12,9 @@
 
 #include <rabcl_esp32/sound_player.hpp>
 #include <rabcl_m5/corep4x/board_power.hpp>
+#include <rabcl_m5/corep4x/display.hpp>
 #include <rabcl_m5/corep4x/pins.hpp>
 
-#include "display.hpp"
 #include "display_table.hpp"
 #include "home_data.hpp"
 #include "home_imu.hpp"
@@ -71,7 +71,7 @@ extern "C" void app_main(void)
   PlaySound(sound, Sound::BOOT);
 
   // 画面。液晶の初期化と、ロゴを出すところまでを、タスクの中で進める。ここでは待たない
-  static Display display(MakeDisplayConfig(power));
+  static rabcl_m5::corep4x::Display display(MakeDisplayConfigWithBootImage(power));
   const esp_err_t display_err = display.Start();
   if (display_err != ESP_OK) {
     ESP_LOGW(TAG, "display did not start: %s", esp_err_to_name(display_err));

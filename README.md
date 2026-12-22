@@ -58,7 +58,7 @@ CoreP4X の中のピンと I2C アドレスは、rabcl_m5 の `include/rabcl_m5/
 | [espressif/i2c_bus](https://components.espressif.com/components/espressif/i2c_bus) | 固定していない（1.x） | ESP-IDF のコンポーネント管理がビルド時に取得する |
 | [espressif/esp_codec_dev](https://components.espressif.com/components/espressif/esp_codec_dev) | 1.5.10 以上の 1.x | ESP-IDF のコンポーネント管理がビルド時に取得する（`rabcl_esp32` が使う） |
 | [espressif/cmake_utilities](https://components.espressif.com/components/espressif/cmake_utilities) | 固定していない | ESP-IDF のコンポーネント管理がビルド時に取得する（`esp_lcd_st7102` が使う） |
-| esp_lcd_st7102 | 1.0.0 | `components/esp_lcd_st7102` に写しを置いている。Espressif 製（Apache-2.0）で、CoreP4X の出荷時ファームウェアに同梱されているもの。部品の登録所には無い |
+| esp_lcd_st7102 | 1.0.0 | `rabcl_m5` の中に写しがある（`components/rabcl_m5/third_party/esp_lcd_st7102`）。Espressif 製（Apache-2.0）で、CoreP4X の出荷時ファームウェアに同梱されているもの。部品の登録所には無い |
 | [lvgl/lvgl](https://components.espressif.com/components/lvgl/lvgl) | 9.5.0 | ESP-IDF のコンポーネント管理がビルド時に取得する。画面の文字は、LVGL に入っているフォント（Montserrat の 10 / 12 / 14 / 16 / 20 / 26 px）を使う |
 | [espressif/esp_lvgl_port](https://components.espressif.com/components/espressif/esp_lvgl_port) | 2.7.2 以上の 2.x | ESP-IDF のコンポーネント管理がビルド時に取得する |
 | [espressif/esp_lcd_touch](https://components.espressif.com/components/espressif/esp_lcd_touch) | 1.1.0 以上の 1.x | ESP-IDF のコンポーネント管理がビルド時に取得する |
@@ -206,7 +206,7 @@ pio run -e bringup_test --target upload --upload-port <ポート>
 - IO エキスパンダの初期化だけは、応答するまでやり直す（上限 1 秒）。電源を入れた直後は I2C に応答しないことがあり、ここが通らないと M5-Bus の 3.3V が入らないため
 - ジャイロは、ローパスフィルタを入れて使う。出力レート 1.66 kHz でフィルタを入れないと、高い周波数のノイズがそのまま乗るため
 - 電源 IC と IO エキスパンダは、M5Stack の公式ライブラリで扱う。出荷時ファームウェアと同じもので、実機で動くことが分かっているため
-- CoreP4X のピンの表、電源の初期化、タッチのリセットとドライバを作る所は、共通ライブラリの rabcl_m5 に置く。M5Stack の公式ライブラリも、rabcl_m5 が版を固定して持つ。このリポジトリに置くのは、ベース基板の側のピン（`src/board.hpp`）と、つなぎ込みだけ。CoreP4X を使うほかのファームウェアからも、同じ形で使えるようにするため
+- CoreP4X のピンの表、電源の初期化、液晶の初期化、タッチのリセットとドライバを作る所は、共通ライブラリの rabcl_m5 に置く。M5Stack の公式ライブラリも、rabcl_m5 が版を固定して持つ。このリポジトリに置くのは、ベース基板の側のピン（`src/board.hpp`）、起動の絵、つなぎ込みだけ。CoreP4X を使うほかのファームウェアからも、同じ形で使えるようにするため
 - IMU は、ESP-IDF 標準の I2C ドライバで直接読む。1 kHz の読み出しに、ほかのライブラリを挟まないため
 - 姿勢は、ジャイロと加速度の相補フィルタで推定する。センサの中で姿勢を計算しない IMU なので、ファームウェアの側で持つ。軽く、調整するのが時定数 1 つで済むため
 - センサの換算と初期化の手順、軸の対応、姿勢の推定は、共通ライブラリの rabcl に置く。このリポジトリに置くのは、I2C の読み書き、1 kHz のタスク（`src/imu_task.cpp`）、機体への付け方で決まる値（`src/robot.hpp`）だけ。マイコンに依らない部分を、PC の上のテストで確かめるため
@@ -225,7 +225,6 @@ pio run -e bringup_test --target upload --upload-port <ポート>
 - PSRAM は、起動時（アプリが動き出す前）に初期化する。液晶のドライバが画面のバッファを PSRAM に置くため。PSRAM は、PSRAM を指定した確保だけに使い、ふつうの `malloc` と FAT のバッファは内蔵の RAM のままにする
 - リセットから 3.3V（L3B）を入れるまでは、約 0.46 秒。このうち、PSRAM の初期化（タイミングの調整）が約 0.16 秒、ブートローダがアプリ（ロゴと操作画面を含めて約 1.55 MB。上限は 3.14 MB）を読んで検証する時間が約 0.22 秒。操作画面を入れる前は約 0.39 秒で、延びたのは、アプリが大きくなって検証が長くなったぶん。ホームが出るのは、リセットから約 3.0 秒（ロゴを 1.5 秒出すぶんを含む）。PSRAM の速さを 20 MHz に落とすと調整は要らなくなるが、液晶の読み出しが間に合わない
 - 液晶のリセットの線は、オープンドレインで駆動する。IO エキスパンダのライブラリは、ピンを `OUTPUT` にするたびにプッシュプルへ戻すので、出力への切り替えで `OUTPUT_OPEN_DRAIN` を指定する
-- 画面のコード（`src/display.hpp/.cpp`）は、このファームウェアの電源の扱いとピンの表を参照しない。共通ライブラリへ移せるようにするため
 - 操作画面は、ホーム以外ではモータを止める。値を変えている間に機体が動かないようにし、調整の値が切り替わるのを、モータが止まっている間だけにするため
 - ホームを出るときと戻るときの両方で、確認を出す。出るとモータが止まり、戻るとモータが動き出すので、どちらも 1 回の接触では起きないようにするため。出るときの確認は 5 秒で閉じる（誤って触れたときに、確認がホームを隠したままにならないようにする）。戻るときの確認は閉じない（整備に残っていれば、モータは止まったまま）
 - 通常のファームウェアのホームには、見本の値を出さない。機体に載った画面に、本物でない温度や状態が出ないようにするため。見本の値は、立ち上げ確認アプリの `u 2` だけで出す

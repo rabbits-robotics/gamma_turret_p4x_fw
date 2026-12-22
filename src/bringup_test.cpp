@@ -31,13 +31,13 @@
 
 #include <rabcl_esp32/sound_player.hpp>
 #include <rabcl_m5/corep4x/board_power.hpp>
+#include <rabcl_m5/corep4x/display.hpp>
 #include <rabcl_m5/corep4x/pins.hpp>
 
 #include "board.hpp"
 #include "bringup_attitude.hpp"
 #include "bringup_imu.hpp"
 #include "demo_home.hpp"
-#include "display.hpp"
 #include "display_table.hpp"
 #include "home_data.hpp"
 #include "settings.hpp"
@@ -78,7 +78,7 @@ struct BootRecord
 
 rabcl_m5::corep4x::BoardPower power;
 rabcl_esp32::SoundPlayer * sound = nullptr;  // app_main で作る。作れなければ nullptr のまま
-Display * display = nullptr;    // app_main で作る。作れなければ nullptr のまま
+rabcl_m5::corep4x::Display * display = nullptr;    // app_main で作る。作れなければ nullptr のまま
 const uint8_t * boot_image = nullptr;  // 起動の絵。無ければ nullptr
 Settings settings(MakeNvsSettingsStore("ui"));  // 起動の記録とは別の名前空間に保存する
 Ui * ui = nullptr;              // u で作る。始めたあとは、画面を LVGL が描く
@@ -297,7 +297,7 @@ void PrintPower()
   }
 
   if (display != nullptr) {
-    const DisplayStatus status = display->status();
+    const rabcl_m5::corep4x::DisplayStatus status = display->status();
     printf("display: ok=%d failed=%d shown_ms=%ld stack_free=%lu\n", status.ok ? 1 : 0, status.failed ? 1 : 0,
       status.shown_us < 0 ? -1L : static_cast<long>(status.shown_us / 1000),
       static_cast<unsigned long>(status.stack_free_bytes));
@@ -747,8 +747,8 @@ extern "C" void app_main(void)
   }
 
   // 画面。初期化はタスクの中で進むので、ここでは待たない
-  const DisplayConfig display_config = MakeDisplayConfig(power);
-  static Display screen(display_config);
+  const rabcl_m5::corep4x::DisplayConfig display_config = MakeDisplayConfigWithBootImage(power);
+  static rabcl_m5::corep4x::Display screen(display_config);
   if (screen.Start() == ESP_OK) {
     display = &screen;
     if (display_config.boot_image_bytes == static_cast<size_t>(rabcl_m5::corep4x::LCD_H_RES) * rabcl_m5::corep4x::LCD_V_RES * 2) {

@@ -17,12 +17,12 @@
 #include <freertos/task.h>
 
 #include <lvgl.h>
+#include <rabcl_m5/corep4x/display_ui.hpp>
 #include <rabcl_m5/corep4x/touch.hpp>
 
 #include "home_data.hpp"
 #include "settings.hpp"
 #include "ui_flow.hpp"
-#include "ui_port.hpp"
 
 enum class MicroSdState : uint8_t {OK, NONE, ERROR};
 
@@ -97,7 +97,7 @@ private:
   Settings & settings_;
   UiFlow flow_;
   rabcl_m5::corep4x::Touch touch_;
-  UiPort port_;
+  rabcl_m5::corep4x::DisplayUi display_ui_;
   TaskHandle_t task_ = nullptr;
 
   // ここから下は、LVGL のタスクだけが触る

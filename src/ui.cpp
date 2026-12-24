@@ -56,13 +56,13 @@ UiStatus Ui::status()
 {
   UiStatus status = {};
   status.started = started_;
-  status.touch = port_.touch();
+  status.touch = display_ui_.touch();
   status.failed = failed_;
   status.screen = screen_;
   status.fps = fps_;
   status.draw_ms_max = draw_ms_max_.exchange(0);
   status.render_ms_max = render_ms_max_.exchange(0);
-  status.stack_free_bytes = started_ ? port_.stack_free_bytes() : 0;
+  status.stack_free_bytes = started_ ? display_ui_.stack_free_bytes() : 0;
   return status;
 }
 
@@ -106,12 +106,12 @@ void Ui::Run()
   }
 
   // LVGL を始めて、ホームを出す。ここから先は、LVGL のタスクの中で動く
-  UiPortConfig port_config;
-  port_config.panel = panel;
-  port_config.touch = touch_.handle();
-  port_config.h_res = config_.touch.x_max;
-  port_config.v_res = config_.touch.y_max;
-  const esp_err_t err = port_.Start(port_config, [this]() {Build();});
+  rabcl_m5::corep4x::DisplayUiConfig display_ui_config;
+  display_ui_config.panel = panel;
+  display_ui_config.touch = touch_.handle();
+  display_ui_config.h_res = config_.touch.x_max;
+  display_ui_config.v_res = config_.touch.y_max;
+  const esp_err_t err = display_ui_.Start(display_ui_config, [this]() {Build();});
   if (err != ESP_OK) {
     ESP_LOGE(TAG, "LVGL did not start (%s). the logo stays", esp_err_to_name(err));
     failed_ = true;

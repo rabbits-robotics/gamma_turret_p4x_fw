@@ -1,7 +1,3 @@
 dependencies:
   # 画面の部品を描くライブラリ。出荷時ファームウェアと同じ版に固定する
   lvgl/lvgl: "9.5.0"
-  # LVGL のタスクと、画面（MIPI DSI）とタッチの登録
-  espressif/esp_lvgl_port: "^2.7.2"
-  # タッチのドライバの共通の口（操作画面が、タッチを LVGL に登録するのに使う）
-  espressif/esp_lcd_touch: "^1.1.0"
